@@ -1,15 +1,20 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { billingDates } from '@/lib/domain/recurrence';
+import { addDays } from 'date-fns';
 import { today } from '@/lib/domain/dates';
 import type { RecurringTransaction } from '@/lib/types';
 
-/** Server twin of actions.materializeRecurring — idempotent thanks to the (recurring_id, booking_date) unique index. */
+/**
+ * Books due instances of recurring payments — idempotent thanks to the (recurring_id, booking_date) unique index.
+ * Auto-paid series (direct debits) are booked on their date as paid. Bills that must be paid by hand are booked
+ * 31 days ahead as open, so the next one shows up in Payables and reminders before its deadline.
+ */
 export async function materializeDue(db: SupabaseClient, templates: RecurringTransaction[]): Promise<number> {
   let created = 0;
   for (const r of templates) {
     if (!r.active) continue;
-    const dates = billingDates(r.frequency, r.start_date, today(), r.end_date, r.generated_until).slice(-36);
+    const dates = billingDates(r.frequency, r.start_date, r.auto_paid ? today() : addDays(today(), 31), r.end_date, r.generated_until).slice(-36);
     if (!dates.length) continue;
     for (const day of dates) {
       const { error } = await db.from('transactions').insert({

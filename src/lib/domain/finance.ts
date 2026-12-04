@@ -111,3 +111,20 @@ export function findDuplicates(
     return near && Math.abs(Number(t.amount) - draft.amount) < 0.005 && (t.counterparty ?? '').trim().toLowerCase() === cp && cp !== '';
   });
 }
+
+const words = (s: string | null | undefined) => new Set((s ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2));
+
+/**
+ * Open bills/receivables that a payment or receipt most likely settles: same workspace and kind, still open,
+ * same amount (±1 cent). Ranked by name overlap with the counterparty/description, then by earliest due date.
+ */
+export function findOpenMatches(
+  payment: { amount: number; kind: string; workspace_id: string; counterparty?: string | null; text?: string | null },
+  open: Transaction[],
+): Transaction[] {
+  const mine = words(`${payment.counterparty ?? ''} ${payment.text ?? ''}`);
+  const score = (t: Transaction) => [...words(`${t.counterparty ?? ''} ${t.description ?? ''}`)].filter((w) => mine.has(w)).length;
+  return open
+    .filter((t) => t.status === 'open' && t.workspace_id === payment.workspace_id && t.kind === payment.kind && Math.abs(Number(t.amount) - payment.amount) < 0.011)
+    .sort((a, b) => score(b) - score(a) || (a.due_date ?? a.booking_date).localeCompare(b.due_date ?? b.booking_date));
+}

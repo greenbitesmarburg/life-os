@@ -263,3 +263,30 @@ describe('document rules: payments', () => {
     expect(a.payments[0].due_date).toBe('2026-12-15');
   });
 });
+
+describe('recurring series end', () => {
+  it('counts the first payment', async () => {
+    const { seriesEndDate, seriesCount } = await import('./recurrence');
+    expect(seriesEndDate('monthly', '2027-01-15', { mode: 'count', count: 12 })).toBe('2027-12-15');
+    expect(seriesEndDate('quarterly', '2027-01-31', { mode: 'count', count: 2 })).toBe('2027-04-30');
+    expect(seriesEndDate('weekly', '2027-01-01', { mode: 'count', count: 3 })).toBe('2027-01-15');
+    expect(seriesEndDate('monthly', '2027-01-15', { mode: 'never' })).toBeNull();
+    expect(seriesEndDate('monthly', '2027-01-15', { mode: 'date', date: '2027-06-30' })).toBe('2027-06-30');
+    expect(seriesCount('monthly', '2027-01-15', '2027-12-15')).toBe(12);
+  });
+});
+
+describe('open bill matching', () => {
+  it('matches a receipt to the open bill with the same amount, preferring the same name', async () => {
+    const { findOpenMatches } = await import('./finance');
+    const base = { workspace_id: 'w', kind: 'expense', status: 'open', currency: 'EUR', booking_date: '2026-12-01' } as const;
+    const open = [
+      { ...base, id: 'a', amount: 56, counterparty: 'Telekom', due_date: '2026-12-10' },
+      { ...base, id: 'b', amount: 56, counterparty: 'Apple', due_date: '2026-12-15' },
+      { ...base, id: 'c', amount: 57, counterparty: 'Apple', due_date: '2026-12-01' },
+      { ...base, id: 'd', amount: 56, counterparty: 'Apple', due_date: '2026-12-01', status: 'paid' },
+    ] as never[];
+    expect(findOpenMatches({ amount: 56, kind: 'expense', workspace_id: 'w', text: 'Payment receipt Apple' }, open).map((t: { id: string }) => t.id)).toEqual(['b', 'a']);
+    expect(findOpenMatches({ amount: 56, kind: 'income', workspace_id: 'w' }, open)).toEqual([]);
+  });
+});

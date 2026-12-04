@@ -1,6 +1,6 @@
 'use client';
 import * as React from 'react';
-import { CheckCircle2, Download, FileText, Pencil, Repeat, Search, Trash2 } from 'lucide-react';
+import { CheckCircle2, Download, FileText, Pencil, Receipt, Repeat, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase/client';
 import { useApp, useInvalidate } from '@/lib/data';
@@ -15,6 +15,7 @@ import { Badge, Card, EmptyState, Skeleton } from '@/components/ui/misc';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { useQuickAdd } from '@/components/shell/quick-add';
 import { Attachments } from '@/components/documents/attachments';
+import { UploadDialog } from '@/components/documents/upload-dialog';
 import { Dialog, SheetContent } from '@/components/ui/dialog';
 
 export function TxRow({ t, onEdit, onPaid, onDelete, onOpen, highlight }: { t: Transaction; onEdit: () => void; onPaid?: () => void; onDelete: () => void; onOpen: () => void; highlight?: boolean }) {
@@ -75,7 +76,10 @@ export function useTxActions() {
 export function TransactionDetail({ tx, onClose }: { tx: Transaction | null; onClose: () => void }) {
   const actions = useTxActions();
   const { categories, accounts } = useApp();
+  const invalidate = useInvalidate();
+  const [receiptFor, setReceiptFor] = React.useState<Transaction | null>(null);
   return (
+    <>
     <Dialog open={Boolean(tx)} onOpenChange={(o) => !o && onClose()}>
       <SheetContent title={tx ? tx.counterparty || tx.description || 'Transaction' : ''} description={tx ? `${tx.kind} · ${tx.status === 'paid' ? 'paid' : 'open'}` : undefined}>
         {tx && (
@@ -83,6 +87,7 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction | null; onC
             <p className="text-3xl font-semibold tabular-nums">{fmtMoney(tx.amount, tx.currency)}</p>
             <div className="flex flex-wrap gap-2">
               {tx.status === 'open' && <Button size="sm" onClick={() => { void actions.markPaid(tx); onClose(); }}><CheckCircle2 />Mark {tx.kind === 'income' ? 'received' : 'paid'}</Button>}
+              {tx.status === 'open' && <Button size="sm" variant="outline" onClick={() => setReceiptFor(tx)}><Receipt />Add receipt &amp; mark {tx.kind === 'income' ? 'received' : 'paid'}</Button>}
               <Button size="sm" variant="outline" onClick={() => { onClose(); actions.edit(tx); }}><Pencil />Edit</Button>
               <Button size="sm" variant="ghost" className="ml-auto text-destructive" onClick={() => { void actions.remove(tx); onClose(); }}><Trash2 />Delete</Button>
             </div>
@@ -100,6 +105,18 @@ export function TransactionDetail({ tx, onClose }: { tx: Transaction | null; onC
         )}
       </SheetContent>
     </Dialog>
+    {/* uploading a payment receipt attaches it and settles the bill → finance + dashboard update via invalidation */}
+    {receiptFor && <UploadDialog open onOpenChange={(o) => !o && setReceiptFor(null)} workspaceId={receiptFor.workspace_id} linkTo={{ transaction_id: receiptFor.id }}
+      onUploaded={async (ids) => {
+        const t = receiptFor; setReceiptFor(null);
+        if (!t || !ids.length) return;
+        const { error } = await supabase().from('transactions').update({ status: 'paid', paid_at: iso(today()) }).eq('id', t.id);
+        if (error) return toast.error(errorMessage(error));
+        void invalidate('transactions', 'document_links');
+        toast.success(t.kind === 'income' ? 'Receipt attached · marked as received' : 'Receipt attached · bill marked as paid');
+        onClose();
+      }} />}
+    </>
   );
 }
 

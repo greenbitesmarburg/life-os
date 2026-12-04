@@ -4,12 +4,11 @@ import { toast } from 'sonner';
 import { AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
 import { useApp, useInvalidate } from '@/lib/data';
-import type { BillingFrequency, PaymentMethod, Transaction, TxKind, TxStatus } from '@/lib/types';
+import type { PaymentMethod, Transaction, TxKind, TxStatus } from '@/lib/types';
 import { errorMessage } from '@/lib/utils';
 import { fmtMoney, parseAmount, round2 } from '@/lib/domain/money';
 import { findDuplicates } from '@/lib/domain/finance';
 import { iso, today, fmtDate } from '@/lib/domain/dates';
-import { FREQUENCY_LABEL } from '@/lib/domain/contracts';
 import { linkDocument } from '@/lib/actions';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/form';
@@ -17,13 +16,15 @@ import { Checkbox } from '@/components/ui/misc';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AccountSelect, CategorySelect, MoneyInput, WorkspaceSelect } from './common';
+import { OpenMatchBanner, RepeatFields, useOpenMatches } from './repeat-fields';
+import { createSeries, ONE_TIME, settleWithReceipt, type RepeatChoice } from '@/lib/finance-actions';
 
 export const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
   { value: 'bank_transfer', label: 'Bank transfer' }, { value: 'direct_debit', label: 'Direct debit' }, { value: 'card', label: 'Card' },
   { value: 'cash', label: 'Cash' }, { value: 'paypal', label: 'PayPal' }, { value: 'other', label: 'Other' },
 ];
 
-export type TxDraft = Partial<Transaction> & { document_id?: string | null; field_confidence?: Record<string, number> };
+export type TxDraft = Partial<Transaction> & { document_id?: string | null; field_confidence?: Record<string, number>; repeat?: RepeatChoice };
 
 export function TransactionForm({ initial, onDone }: { initial?: TxDraft; onDone: (t: Transaction | null) => void }) {
   const { defaultWorkspaceId } = useApp();
@@ -46,12 +47,26 @@ export function TransactionForm({ initial, onDone }: { initial?: TxDraft; onDone
   const [account, setAccount] = React.useState<string | null>(initial?.account_id ?? null);
   const [toAccount, setToAccount] = React.useState<string | null>(initial?.to_account_id ?? null);
   const [method, setMethod] = React.useState<PaymentMethod | ''>(initial?.payment_method ?? '');
-  const [recurring, setRecurring] = React.useState(false);
-  const [frequency, setFrequency] = React.useState<Exclude<BillingFrequency, 'one_time'>>('monthly');
+  const [repeat, setRepeat] = React.useState<RepeatChoice>(initial?.repeat ?? ONE_TIME);
+  const recurring = repeat.frequency !== 'none' && !editing && kind !== 'transfer';
+  const firstDue = due || date; // a series runs on its deadline (e.g. rent due on the 1st)
+  const [settling, setSettling] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [dupes, setDupes] = React.useState<Transaction[]>([]);
   const [dupesAck, setDupesAck] = React.useState(false);
   const { accountsFor } = useApp();
+  // a paid payment/receipt with the same amount as an open bill most likely settles that bill
+  const matches = useOpenMatches({ workspace_id: ws, kind, amount: parseAmount(amount), counterparty, text: description, enabled: !editing && kind !== 'transfer' && status === 'paid' && !recurring });
+
+  async function settle(match: Transaction) {
+    setSettling(true);
+    try {
+      await settleWithReceipt(match, initial?.document_id, date);
+      void invalidate('transactions', 'document_links');
+      toast.success(match.kind === 'income' ? 'Marked as received' : 'Bill marked as paid');
+      onDone({ ...match, status: 'paid' });
+    } catch (err) { toast.error(errorMessage(err)); } finally { setSettling(false); }
+  }
 
   React.useEffect(() => {
     if (!initial?.account_id) setAccount(accountsFor(ws)[0]?.id ?? null);
@@ -91,18 +106,17 @@ export function TransactionForm({ initial, onDone }: { initial?: TxDraft; onDone
     try {
       const db = supabase();
       let recurringId: string | null = initial?.recurring_id ?? null;
-      if (recurring && !editing && kind !== 'transfer') {
-        const { data: rec, error: re } = await db.from('recurring_transactions').insert({
-          workspace_id: ws, kind, counterparty: counterparty.trim() || description.trim() || 'Recurring', description: description.trim() || null,
-          amount: gross, category_id: category, account_id: account, payment_method: method || null, frequency, start_date: date,
-          auto_paid: status === 'paid', generated_until: date, contract_id: initial?.contract_id ?? null,
-        }).select('id').single();
-        if (re) throw re;
-        recurringId = rec.id;
+      if (recurring) {
+        if (repeat.end.mode === 'date' && !repeat.end.date) throw new Error('Choose when the recurring payment ends.');
+        recurringId = await createSeries({
+          workspace_id: ws, kind: kind as Exclude<TxKind, 'transfer'>, amount: gross, counterparty: counterparty.trim() || description.trim() || 'Recurring', description: description.trim() || null,
+          category_id: category, account_id: account, payment_method: method || null, contract_id: initial?.contract_id ?? null,
+          firstDate: firstDue, open: status === 'open', repeat,
+        });
       }
       const row = {
         workspace_id: ws, kind, status: kind === 'transfer' ? 'paid' : status, amount: gross, net_amount: n, vat_amount: v, vat_rate: parseAmount(vatRate),
-        booking_date: date, due_date: status === 'open' ? due || date : due || null, counterparty: counterparty.trim() || null, description: description.trim() || null,
+        booking_date: date, due_date: status === 'open' || recurring ? firstDue : due || null, counterparty: counterparty.trim() || null, description: description.trim() || null,
         invoice_number: invoice.trim() || null, category_id: kind === 'transfer' ? null : category, account_id: account, to_account_id: kind === 'transfer' ? toAccount : null,
         payment_method: method || null, recurring_id: recurringId, contract_id: initial?.contract_id ?? null,
         ...(editing ? {} : { source: initial?.source ?? 'manual' }),
@@ -112,7 +126,7 @@ export function TransactionForm({ initial, onDone }: { initial?: TxDraft; onDone
       if (error) throw error;
       if (initial?.document_id) await linkDocument(initial.document_id, { transaction_id: data.id });
       void invalidate('transactions', 'recurring_transactions', 'document_links');
-      toast.success(editing ? 'Saved' : kind === 'transfer' ? 'Transfer recorded' : status === 'open' ? (kind === 'income' ? 'Receivable added' : 'Bill added to payables') : 'Transaction saved');
+      toast.success(editing ? 'Saved' : recurring ? 'Recurring payment set up' : kind === 'transfer' ? 'Transfer recorded' : status === 'open' ? (kind === 'income' ? 'Receivable added' : 'Bill added to payables') : 'Transaction saved');
       onDone(data as Transaction);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -132,6 +146,8 @@ export function TransactionForm({ initial, onDone }: { initial?: TxDraft; onDone
           <TabsTrigger value="transfer">Transfer</TabsTrigger>
         </TabsList>
       </Tabs>
+      {!editing && kind !== 'transfer' && <RepeatFields idPrefix="x-rep" value={repeat} onChange={setRepeat} firstDate={firstDue} />}
+      {matches[0] && <OpenMatchBanner match={matches[0]} onSettle={() => settle(matches[0])} busy={settling} />}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Total (gross)" htmlFor="x-amount"><MoneyInput id="x-amount" required autoFocus value={amount} onChange={(v) => { setAmount(v); if (vatRate) recalcFromRate(vatRate, v); }} className={low('gross_amount')} /></Field>
         {kind !== 'transfer' ? (
@@ -143,7 +159,7 @@ export function TransactionForm({ initial, onDone }: { initial?: TxDraft; onDone
           </Field>
         ) : <WorkspaceSelect value={ws} onChange={setWs} id="x-ws" />}
         <Field label={kind === 'transfer' ? 'Date' : 'Invoice / booking date'} htmlFor="x-date"><Input id="x-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className={low('invoice_date')} /></Field>
-        {kind !== 'transfer' && <Field label={status === 'open' ? 'Due date' : 'Due date (optional)'} htmlFor="x-due"><Input id="x-due" type="date" required={status === 'open'} value={due} onChange={(e) => setDue(e.target.value)} className={low('due_date')} /></Field>}
+        {kind !== 'transfer' && <Field label={recurring ? 'First deadline / due date' : status === 'open' ? 'Deadline / due date' : 'Deadline (optional)'} htmlFor="x-due"><Input id="x-due" type="date" required={status === 'open'} value={due} onChange={(e) => setDue(e.target.value)} className={low('due_date')} /></Field>}
         {kind !== 'transfer' && <WorkspaceSelect value={ws} onChange={setWs} id="x-ws" />}
         {kind !== 'transfer' && <Field label={kind === 'income' ? 'From (customer)' : 'To (supplier)'} htmlFor="x-cp"><Input id="x-cp" value={counterparty} onChange={(e) => setCounterparty(e.target.value)} className={low('supplier')} /></Field>}
         <AccountSelect workspaceId={ws} value={account} onChange={setAccount} id="x-acc" label={kind === 'transfer' ? 'From account' : 'Account'} />
@@ -175,17 +191,6 @@ export function TransactionForm({ initial, onDone }: { initial?: TxDraft; onDone
         </details>
       )}
       <Field label="Description" htmlFor="x-desc"><Textarea id="x-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-      {!editing && kind !== 'transfer' && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/60 px-3 py-2.5">
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={recurring} onCheckedChange={(v) => setRecurring(v === true)} />Repeats</label>
-          {recurring && (
-            <Select aria-label="Frequency" className="h-8 w-auto" value={frequency} onChange={(e) => setFrequency(e.target.value as Exclude<BillingFrequency, 'one_time'>)}>
-              {(['weekly', 'monthly', 'quarterly', 'half_yearly', 'yearly'] as const).map((f) => <option key={f} value={f}>{FREQUENCY_LABEL[f]}</option>)}
-            </Select>
-          )}
-          {recurring && <span className="text-xs text-muted-foreground">Future instances are booked automatically on their date.</span>}
-        </div>
-      )}
       {dupes.length > 0 && (
         <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm" role="alert">
           <p className="flex items-center gap-2 font-medium text-warning"><AlertTriangle className="size-4" />Possible duplicate</p>

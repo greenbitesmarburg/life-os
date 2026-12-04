@@ -88,3 +88,24 @@ export function billingDates(freq: Exclude<BillingFrequency, 'one_time'>, start:
   }
   return out;
 }
+
+export type RepeatFrequency = Exclude<BillingFrequency, 'one_time'>;
+export type SeriesEnd = { mode: 'never' } | { mode: 'date'; date: string } | { mode: 'count'; count: number };
+
+/**
+ * Last payment date of a series, or null when it runs until stopped.
+ * `count` includes the first payment (start date), so 12 monthly payments from 15 Jan end on 15 Dec.
+ */
+export function seriesEndDate(freq: RepeatFrequency, start: string, end: SeriesEnd): string | null {
+  if (end.mode === 'never') return null;
+  if (end.mode === 'date') return end.date || null;
+  const n = Math.max(1, Math.floor(end.count));
+  const step = freq === 'weekly' ? 0 : freq === 'monthly' ? 1 : freq === 'quarterly' ? 3 : freq === 'half_yearly' ? 6 : 12;
+  const s = d(start);
+  return iso(freq === 'weekly' ? addWeeks(s, n - 1) : addMonths(s, step * (n - 1)));
+}
+
+/** Number of payments in a series from start to end (inclusive), for display. */
+export function seriesCount(freq: RepeatFrequency, start: string, end: string): number {
+  return billingDates(freq, start, d(end), end).length;
+}

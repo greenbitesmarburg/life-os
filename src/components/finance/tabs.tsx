@@ -94,6 +94,8 @@ export function RecurringTab() {
                     <p className="text-xs text-muted-foreground">
                       {FREQUENCY_LABEL[r.frequency]} · {categories.find((c) => c.id === r.category_id)?.name ?? 'No category'}
                       {next ? ` · next ${fmtDate(next)}` : r.active ? ' · ended' : ' · paused'}
+                      {r.end_date && next ? ` · last ${fmtDate(r.end_date)}` : ''}
+                      {!r.auto_paid && ' · booked as open bill'}
                       {selected === 'all' && ws && <> · <span className="inline-block size-1.5 rounded-full align-middle" style={{ background: colorVar(ws.color) }} /> {ws.name}</>}
                     </p>
                   </div>
@@ -106,7 +108,7 @@ export function RecurringTab() {
           </ul>
         </Card>
       )}
-      <p className="text-xs text-muted-foreground">Due instances are booked automatically once per day (or when you open the app). Each date is booked only once.</p>
+      <p className="text-xs text-muted-foreground">Payments are booked automatically once per day (or when you open the app), each date only once. Direct debits are booked as paid on their date; bills you pay yourself appear as open in Payables a month before their deadline — add the receipt to mark them paid.</p>
     </div>
   );
 }

@@ -1,5 +1,7 @@
 'use client';
 import * as React from 'react';
+import { OpenMatchBanner, RepeatFields, useOpenMatches } from '@/components/forms/repeat-fields';
+import { createSeries, ONE_TIME, settleWithReceipt, type RepeatChoice } from '@/lib/finance-actions';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -13,7 +15,7 @@ import { canOcr, extractText, guessType } from '@/lib/ocr';
 import type { InboxSuggestion, SuggestedRecord } from '@/lib/domain/classify';
 import { fmtDate, iso, today } from '@/lib/domain/dates';
 import { fmtMoney, parseAmount } from '@/lib/domain/money';
-import type { InboxItem } from '@/lib/types';
+import type { InboxItem, Transaction } from '@/lib/types';
 import { cn, errorMessage } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/form';
@@ -173,12 +175,27 @@ function SuggestionCard({ item }: { item: InboxItem }) {
   const [time, setTime] = React.useState(s?.time ?? '');
   const [amount, setAmount] = React.useState(s?.amount != null ? String(s.amount).replace('.', ',') : '');
   const [busy, setBusy] = React.useState(false);
+  const [repeat, setRepeat] = React.useState<RepeatChoice>(ONE_TIME);
 
   const scope = type === 'expense' || type === 'income' ? 'finance' : type;
   const category = s?.category_name ? categoriesFor(ws, scope).find((c) => c.name === s.category_name) ?? null : null;
   const amt = parseAmount(amount);
   const needsAmount = type === 'expense' || type === 'income';
   const notes = [item.raw_text && item.raw_text !== title ? item.raw_text : null, s?.notes && s.notes !== item.raw_text ? s.notes : null].filter(Boolean).join('\n\n') || null;
+  const isMoney = type === 'expense' || type === 'income';
+  const recurring = isMoney && repeat.frequency !== 'none';
+  const futureDate = Boolean(date && date > iso(today()));
+  // a receipt (no future deadline) with the same amount as an open bill settles that bill
+  const matches = useOpenMatches({ workspace_id: ws, kind: type, amount: amt, counterparty: s?.counterparty, text: `${title} ${item.raw_text ?? ''}`, enabled: isMoney && !recurring && !futureDate });
+  const [settling, setSettling] = React.useState(false);
+  async function settle(match: Transaction) {
+    setSettling(true);
+    try {
+      await settleWithReceipt(match, null, date || null);
+      await finish(type, match.id);
+      toast.success(match.kind === 'income' ? 'Marked as received' : 'Bill marked as paid');
+    } catch (e) { toast.error(errorMessage(e)); } finally { setSettling(false); }
+  }
   const startAt = date ? new Date(`${date}T${time || '09:00'}:00`).toISOString() : null;
 
   async function finish(recordType: string, id: string) {
@@ -207,10 +224,20 @@ function SuggestionCard({ item }: { item: InboxItem }) {
       } else if (type === 'contract') {
         res = await db.from('contracts').insert({ workspace_id: ws, partner: (s?.counterparty ?? title).slice(0, 200), title: title.trim().slice(0, 200), start_date: date || iso(today()), amount: amt && amt > 0 ? amt : 0, notes }).select('id').single();
       } else {
-        const future = date && date > iso(today());
+        const future = futureDate;
+        const first = date || iso(today());
+        const account = accountsFor(ws)[0]?.id ?? null;
+        let recurringId: string | null = null;
+        if (recurring) {
+          if (repeat.end.mode === 'date' && !repeat.end.date) { setBusy(false); return toast.error('Choose when the recurring payment ends.'); }
+          recurringId = await createSeries({
+            workspace_id: ws, kind: type, amount: amt!, counterparty: s?.counterparty || title.trim(), description: title.trim(), category_id: category?.id ?? null,
+            account_id: account, payment_method: null, firstDate: first, open: future, repeat,
+          });
+        }
         res = await db.from('transactions').insert({
-          workspace_id: ws, kind: type, status: future ? 'open' : 'paid', amount: amt, booking_date: future ? iso(today()) : date || iso(today()), due_date: future ? date : null,
-          counterparty: s?.counterparty ?? null, description: title.trim(), category_id: category?.id ?? null, account_id: accountsFor(ws)[0]?.id ?? null, source: 'inbox',
+          workspace_id: ws, kind: type, status: future ? 'open' : 'paid', amount: amt, booking_date: future ? iso(today()) : first, due_date: future || recurring ? first : null,
+          counterparty: s?.counterparty ?? null, description: title.trim(), category_id: category?.id ?? null, account_id: account, source: 'inbox', recurring_id: recurringId,
         }).select('id').single();
       }
       if (res.error || !res.data) throw res.error ?? new Error('Not created');
@@ -229,7 +256,8 @@ function SuggestionCard({ item }: { item: InboxItem }) {
     if (type === 'task') quick.openTask({ ...base, title, notes, due_at: startAt, due_all_day: !time, priority: s?.priority ?? 'medium', category_id: category?.id ?? null });
     else if (type === 'event') quick.openEvent({ ...base, title, description: notes, start_at: startAt ?? new Date().toISOString(), all_day: !time });
     else if (type === 'contract') quick.openContract({ ...base, partner: s?.counterparty ?? title, title, start_date: date || iso(today()), amount: amt ?? 0, document_id: item.document_id });
-    else quick.openTransaction({ ...base, kind: type, amount: amt ?? undefined, counterparty: s?.counterparty ?? null, description: title, booking_date: date || undefined, category_id: category?.id ?? null, document_id: item.document_id, source: 'inbox' });
+    else quick.openTransaction({ ...base, kind: type, amount: amt ?? undefined, counterparty: s?.counterparty ?? null, description: title, repeat,
+      ...(futureDate ? { status: 'open' as const, booking_date: iso(today()), due_date: date } : { booking_date: date || undefined }), category_id: category?.id ?? null, document_id: item.document_id, source: 'inbox' });
     toast.info('Save the form, then tick “Done” here to clear this item.');
   }
 
@@ -262,11 +290,15 @@ function SuggestionCard({ item }: { item: InboxItem }) {
         <WorkspaceSelect value={ws} onChange={setWs} id={`w-${item.id}`} />
         <Field label="Title" htmlFor={`ti-${item.id}`} className="sm:col-span-2"><Input id={`ti-${item.id}`} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={type === 'expense' ? 'Due / date' : 'Date'} htmlFor={`d-${item.id}`}><Input id={`d-${item.id}`} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label={isMoney ? (recurring ? 'First deadline' : 'Deadline / date') : type === 'task' ? 'Deadline' : 'Date'} htmlFor={`d-${item.id}`}><Input id={`d-${item.id}`} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           <Field label="Time" htmlFor={`tm-${item.id}`}><Input id={`tm-${item.id}`} type="time" value={time} onChange={(e) => setTime(e.target.value)} disabled={type !== 'task' && type !== 'event'} /></Field>
         </div>
         <Field label="Amount (EUR)" htmlFor={`a-${item.id}`}><Input id={`a-${item.id}`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={needsAmount ? 'required' : 'optional'} className={cn(needsAmount && !amt && 'border-warning')} /></Field>
       </div>
+      {isMoney && <div className="mt-3"><RepeatFields idPrefix={`r-${item.id}`} value={repeat} onChange={setRepeat} firstDate={date || iso(today())} compact /></div>}
+      {isMoney && !recurring && (futureDate
+        ? <p className="mt-2 text-xs text-muted-foreground">Deadline in the future → saved as an open {type === 'income' ? 'receivable' : 'bill'} until you mark it paid.</p>
+        : matches[0] && <div className="mt-3"><OpenMatchBanner match={matches[0]} onSettle={() => settle(matches[0])} busy={settling} /></div>)}
       {(category || (s?.actions?.length ?? 0) > 0) && (
         <p className="mt-3 text-xs text-muted-foreground">
           {category && <>Category: <strong className="font-medium text-foreground">{category.name}</strong>. </>}
