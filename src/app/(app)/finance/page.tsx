@@ -14,8 +14,11 @@ import { FinanceOverview } from '@/components/finance/overview';
 import { TransactionsTab } from '@/components/finance/transactions';
 import { BudgetsTab, OpenItemsTab, RecurringTab } from '@/components/finance/tabs';
 import { CsvImport } from '@/components/finance/csv-import';
+import { InsightsTab } from '@/components/finance/insights';
+import { isEnabled } from '@/lib/features';
 
-const TABS = ['overview', 'transactions', 'open', 'recurring', 'budgets', 'import'] as const;
+const INSIGHTS = isEnabled('financeInsights');
+const TABS = ['overview', ...(INSIGHTS ? ['insights'] : []), 'transactions', 'open', 'recurring', 'budgets', 'import'] as const;
 
 export default function FinancePage() {
   return <Suspense><Finance /></Suspense>;
@@ -54,6 +57,7 @@ function Finance() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="w-full justify-start sm:w-auto">
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          {INSIGHTS && <TabsTrigger value="insights">Insights</TabsTrigger>}
           <TabsTrigger value="transactions">Transactions</TabsTrigger>
           <TabsTrigger value="open">Payables & receivables</TabsTrigger>
           <TabsTrigger value="recurring">Recurring</TabsTrigger>
@@ -61,6 +65,7 @@ function Finance() {
           <TabsTrigger value="import">Import</TabsTrigger>
         </TabsList>
         <TabsContent value="overview"><FinanceOverview txs={txs.data} budgets={budgets.data} /></TabsContent>
+        {INSIGHTS && <TabsContent value="insights"><InsightsTab txs={txs.data} budgets={budgets.data} onOpenTx={(id) => router.replace(`/finance?tab=transactions&open=${id}`, { scroll: false })} /></TabsContent>}
         <TabsContent value="transactions"><TransactionsTab txs={txs.data} openId={openId} onOpen={setOpen} /></TabsContent>
         <TabsContent value="open"><OpenItemsTab txs={txs.data} openId={openId} onOpen={setOpen} /></TabsContent>
         <TabsContent value="recurring"><RecurringTab /></TabsContent>

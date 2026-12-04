@@ -1,7 +1,7 @@
 'use client';
 import * as React from 'react';
 import { useReducedMotion } from 'framer-motion';
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, ComposedChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, ComposedChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { fmtMoney } from '@/lib/domain/money';
 import { colorVar } from '@/lib/utils';
 import type { MonthTotals } from '@/lib/domain/finance';
@@ -77,6 +77,31 @@ export function BudgetChart({ data, height = 240 }: { data: { name: string; limi
             {data.map((d) => <Cell key={d.name} fill={d.spent > d.limit ? 'var(--destructive)' : 'var(--c-sage)'} />)}
           </Bar>
         </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function ForecastChart({ data, height = 200 }: { data: { date: string; balance: number }[]; height?: number }) {
+  const reduce = useReducedMotion();
+  const min = Math.min(0, ...data.map((p) => p.balance));
+  return (
+    <div style={{ height }} role="img" aria-label={`Projected balance over the next ${data.length - 1} days`}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <defs>
+            <linearGradient id="fc-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--c-sage)" stopOpacity={0.35} />
+              <stop offset="100%" stopColor="var(--c-sage)" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={40} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickFormatter={(v: string) => `${v.slice(8, 10)}.${v.slice(5, 7)}.`} />
+          <YAxis tickLine={false} axisLine={false} width={52} domain={[min, 'auto']} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickFormatter={(v) => fmtMoney(v, 'EUR', { compact: true })} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmtMoney(Number(v)), 'Balance']} labelFormatter={(v) => String(v).split('-').reverse().join('.')} />
+          {min < 0 && <ReferenceLine y={0} stroke="var(--destructive)" strokeDasharray="4 4" />}
+          <Area type="stepAfter" dataKey="balance" stroke="var(--c-sage)" strokeWidth={2} fill="url(#fc-fill)" isAnimationActive={!reduce} />
+        </AreaChart>
       </ResponsiveContainer>
     </div>
   );

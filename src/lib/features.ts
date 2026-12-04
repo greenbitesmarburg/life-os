@@ -1,0 +1,17 @@
+/**
+ * Feature flags for Phase 2. Every new module ships behind a flag so it can be switched off without a redeploy
+ * of code changes: set NEXT_PUBLIC_DISABLED_FEATURES=financeInsights,… in Vercel and redeploy.
+ * Flags only hide UI; data and security rules (RLS) never depend on them.
+ */
+export const FEATURES = {
+  /** Finance → Insights: forecast, subscriptions, anomalies, health score, VAT overview, accountant export. */
+  financeInsights: { since: '2026-12', label: 'Financial insights' },
+} as const;
+
+export type Feature = keyof typeof FEATURES;
+
+const disabled = new Set((process.env.NEXT_PUBLIC_DISABLED_FEATURES ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+
+export function isEnabled(f: Feature): boolean {
+  return !disabled.has(f);
+}
