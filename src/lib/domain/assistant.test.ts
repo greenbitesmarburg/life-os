@@ -135,3 +135,22 @@ describe('AI context', () => {
     expect(JSON.stringify(c)).not.toMatch(/iban|account_id/i);
   });
 });
+
+describe('life in briefings', () => {
+  const s = snap({
+    contacts: [{ id: 'p', workspace_id: 'w', name: 'Mama', relation: 'family', email: null, phone: null, birthday_month: 12, birthday_day: 5, birth_year: 1966, keep_in_touch_days: null, last_contact_on: null, notes: null, archived: false, created_at: '', updated_at: '' }],
+    items: [{ id: 'i', workspace_id: 'w', name: 'Boiler', category: 'home', purchased_on: '2025-12-01', price: null, seller: null, serial_number: null, warranty_until: null, document_id: null, maintenance_every_months: 12, last_maintenance_on: null, maintenance_note: 'Annual service', notes: null, archived: false, created_at: '', updated_at: '' }],
+    habits: [{ id: 'h', workspace_id: 'w', goal_id: null, kind: 'habit', title: 'Read', frequency: 'daily', weekdays: [1, 2, 3, 4, 5, 6, 7], per_week: 3, time_of_day: 'any', steps: [], color: 'sky', archived: false, position: 0, created_at: '', updated_at: '' }],
+    habitDays: { h: ['2026-12-03', '2026-12-02'] },
+  });
+  it('morning briefing shows habits, birthdays and due maintenance', () => {
+    const b = buildBriefing(s, 'daily', 'en', now);
+    const habits = b.sections.find((x) => x.key === 'habits')!;
+    expect(habits.note).toBe('0 of 1 done');
+    expect(habits.items[0].sub).toContain('2 day streak');
+    expect(b.sections.find((x) => x.key === 'life')!.items.map((i) => i.text)).toEqual(["🎂 Mama's birthday tomorrow", 'Overdue service: Boiler']);
+  });
+  it('answers birthday questions', () => {
+    expect(answerQuestion('Wer hat bald Geburtstag?', s, 'de', now)!.items[0].text).toBe('Mama');
+  });
+});

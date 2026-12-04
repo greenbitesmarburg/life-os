@@ -1,6 +1,6 @@
 # Life OS — Phase 2: Intelligent Automation
 
-Status: **increments 1–3 shipped** (financial intelligence; net worth, goals and activity log; AI layer and assistant). Each later increment ships as one migration plus one
+Status: **increments 1–4 shipped** (financial intelligence; net worth, goals and activity log; AI layer and assistant; life and goal management). Each later increment ships as one migration plus one
 feature flag, without touching working MVP flows. This file is the change log for Phase 2.
 
 ## 1. MVP audit (4 Dec 2026)
@@ -31,7 +31,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | **1** | **Financial intelligence**: 30/60/90-day cash-flow forecast, recurring and subscription detection, price-increase and overlap hints, spending anomalies, budget alerts, health score per workspace, German VAT overview, accountant CSV export | none | `financeInsights` | — |
 | **2** | **Net worth and goals**: assets, liabilities, net-worth history, debt payoff dates, savings goals, emergency fund, activity log, paged lists | `20261204000005_wealth_goals_audit` | `netWorth`, `goals`, `activityLog` | **run the SQL once** |
 | **3** | **AI layer and assistant**: provider-independent layer (Gemini, Groq or OpenRouter free tiers, optional Ollama) with caching, rate limits and usage meter; global command bar; create records from text or voice with confirmation; daily, weekly and monthly briefings in German and English | `20261205000006_ai_usage` | `assistant` | **run the SQL once**; optional extra free API keys |
-| 4 | Life and goal management: goals, milestones, habits, routines, contacts and birthdays, warranties and maintenance, time-blocking and focus sessions | `007_life` | `life` | run the SQL |
+| **4** | **Life and goal management**: goals, milestones, habits, routines, contacts and birthdays, warranties and maintenance, time-blocking and focus sessions | `20261206000007_life` | `life` | **run the SQL once** |
 | 5 | Document intelligence: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `008_vectors` | `docAI` | run the SQL |
 | 6 | Automations: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `009_automations` | `automations` | optional self-hosted n8n |
 | 7 | Integrations: Gmail and Google Calendar (two-way), Outlook via Microsoft Graph, attachment import, conflict detection and slot suggestions | `010_integrations` | `integrations` | Google Cloud OAuth client and Microsoft Entra app registration |
@@ -153,4 +153,55 @@ feature flag, without touching working MVP flows. This file is the change log fo
 - Typed or spoken commands ("Dentist Friday 10:00; paid 45 € at REWE") become editable cards; nothing is saved until you confirm each one.
 - Voice uses the browser's speech recognition, with a one-time notice that Chrome and Edge process audio on the vendor's servers.
 - `src/lib/domain/assistant.ts` with 14 tests.
+
+## 7. Increment 4 — what changed
+
+**Database** (`supabase/migrations/20261206000007_life.sql`, also appended to `setup.sql`):
+
+- `life_goals` and `goal_milestones`: goals by life area with a why, target date and status; ordered milestones with due dates.
+- `habits` and `habit_logs`: habits on chosen weekdays or X times a week, by time of day; a routine is a habit with ordered steps. One tick per habit per day.
+- `contacts`: relation, e-mail, phone, birthday without a mandatory year, "stay in touch every …" and last contact.
+- `owned_items`: purchase, price, seller, serial number, warranty end, linked receipt document, service interval and last service.
+- `focus_sessions`: personal — members can see them, but only the owner can write them.
+- `events`: new kind `focus` and a nullable `task_id`, so a time block can point at its task. Deleting the task keeps the block and the focus history.
+- A guard trigger keeps every link (goal, habit, task, document) inside the same workspace. Row-level security uses the usual helpers. Goals, people and things are written to the activity log; habit ticks are not, to avoid noise.
+
+**Tested** with PGlite: 58 checks pass for 001–007 and for `setup.sql` alone. New checks:
+
+- inserts work;
+- weekday and birthday values are validated;
+- one tick per day;
+- other users can't read any of the seven tables;
+- no links across workspaces (habit ticks, focus sessions, time blocks, milestones);
+- nobody can create focus sessions for someone else;
+- deleting a task, goal or account cleans up correctly.
+
+**App:**
+
+- `src/lib/domain/life.ts` (12 tests):
+  - habit streaks for weekday and weekly habits, where today doesn't break a streak until the day is over;
+  - next birthday, age and the 29 February rule; stay-in-touch list;
+  - warranty state, the 2-year statutory warranty suggestion and the next service date;
+  - goal progress and on-track status;
+  - focus minutes;
+  - free slots between appointments for time blocks;
+  - reminders.
+- **Life** page (flag `life`, in the main navigation):
+  - **Habits & routines:** today by time of day, tick or untick, 7-day history (past days can be ticked), streaks, 30-day rate. Routine steps can be checked one by one, and the routine counts as done when all are.
+  - **Goals:** progress rings, milestones you can tick, behind-plan and overdue hints, linked habits.
+  - **People:** upcoming birthdays, the stay-in-touch list with a "Done" button, search, mail and call links.
+  - **Things:** warranty and service badges, "needs attention" filter, "service done", receipt links.
+  - **Focus:** 25, 50 or 90 minute timer that keeps running across reloads, with a tab-title countdown and a browser notification at the end; focus time today, this week and last week, and per task; time blocks with suggested free slots and a list of planned blocks.
+- **Reminders** (in-app, browser and e-mail digest, through the existing daily job):
+  - birthdays 7 days before, the day before and on the day;
+  - warranty ending within 30 days;
+  - service due within 7 days or overdue;
+  - milestones due within 3 days or overdue.
+  - Skipped silently until the migration has run.
+- **Assistant:**
+  - morning and evening briefings show habits for today, with streaks and what's still open in the evening;
+  - birthdays, warranties and service in a "People & things" section;
+  - "Who has a birthday soon?" is answered without AI.
+  - Life data is **not** added to the AI context, so the existing assistant consent still covers exactly what it describes.
+- **GDPR export** includes the new tables. Also fixed: the export ordered `ai_usage` by a non-existent `id` column, which would have broken the whole export once migration 006 was run.
 

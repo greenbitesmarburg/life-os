@@ -22,7 +22,7 @@ import {
   answerQuestion, buildBriefing, compactContext, isQuestion, proposeActions,
   type ActionType, type Briefing, type BriefingType, type BriefItem, type Lang, type ProposedAction, type Snapshot,
 } from '@/lib/domain/assistant';
-import type { Budget, CalEvent, Contract, RecurringTransaction, Task, Transaction } from '@/lib/types';
+import type { Budget, CalEvent, Contact, Contract, Habit, HabitLog, OwnedItem, RecurringTransaction, Task, Transaction } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, SheetContent } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/form';
@@ -82,16 +82,27 @@ function useSnapshot(): { snapshot: Snapshot | null; hrefOf: (id: string) => str
   const contracts = useRows<Contract>('contracts', { build: (q) => q.in('status', ['active', 'cancellation_planned', 'cancellation_sent']) });
   const budgets = useRows<Budget>('budgets');
   const paid = useAllPaid();
+  // life module (migration 007): optional — an error (e.g. table missing) just means "no data"
+  const life = isEnabled('life');
+  const habitSince = React.useMemo(() => iso(subDays(today(), 60)), []);
+  const contacts = useRows<Contact>('contacts', { enabled: life, build: (q) => q.eq('archived', false) }, { shouldRetryOnError: false });
+  const items = useRows<OwnedItem>('owned_items', { enabled: life, build: (q) => q.eq('archived', false) }, { shouldRetryOnError: false });
+  const habits = useRows<Habit>('habits', { enabled: life, build: (q) => q.eq('archived', false) }, { shouldRetryOnError: false });
+  const logs = useRows<HabitLog>('habit_logs', { enabled: life, key: `assistant:${habitSince}`, build: (q) => q.gte('day', habitSince).limit(5000) }, { shouldRetryOnError: false });
+  const lifeReady = !life || ((contacts.data || contacts.error) && (items.data || items.error) && (habits.data || habits.error) && (logs.data || logs.error));
 
   const snapshot = React.useMemo<Snapshot | null>(() => {
-    if (!tasks.data || !events.data || !txs.data || !recurring.data || !contracts.data || !budgets.data) return null;
+    if (!tasks.data || !events.data || !txs.data || !recurring.data || !contracts.data || !budgets.data || !lifeReady) return null;
+    const habitDays: Record<string, string[]> = {};
+    for (const l of logs.data ?? []) (habitDays[l.habit_id] ??= []).push(l.day);
     const balance = paid.data ? totalBalance(accounts.filter((a) => scope.includes(a.workspace_id) && !a.archived).map((a) => Number(a.opening_balance)), paid.data) : null;
     return {
       workspaces: workspaces.filter((w) => scope.includes(w.id)).map((w) => ({ id: w.id, name: w.name, kind: w.kind })),
       tasks: tasks.data, events: events.data, transactions: txs.data, recurring: recurring.data, contracts: contracts.data, budgets: budgets.data,
       categories, balance,
+      contacts: contacts.data ?? [], items: items.data ?? [], habits: habits.data ?? [], habitDays,
     };
-  }, [tasks.data, events.data, txs.data, recurring.data, contracts.data, budgets.data, paid.data, accounts, categories, workspaces, scope]);
+  }, [tasks.data, events.data, txs.data, recurring.data, contracts.data, budgets.data, paid.data, accounts, categories, workspaces, scope, lifeReady, contacts.data, items.data, habits.data, logs.data]);
 
   const hrefOf = React.useCallback((id: string) => {
     if (!snapshot) return null;
@@ -102,6 +113,8 @@ function useSnapshot(): { snapshot: Snapshot | null; hrefOf: (id: string) => str
     const ev = snapshot.events.find((e) => e.id === id);
     if (ev) return `/calendar?date=${ev.start_at.slice(0, 10)}`;
     if (snapshot.recurring.some((r) => r.id === id)) return '/finance?tab=recurring';
+    if (snapshot.contacts?.some((c) => c.id === id)) return `/life?tab=people&open=${id}`;
+    if (snapshot.items?.some((c) => c.id === id)) return `/life?tab=things&open=${id}`;
     return null;
   }, [snapshot]);
   return { snapshot, hrefOf };

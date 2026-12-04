@@ -14,6 +14,8 @@ export const FEATURES = {
   activityLog: { since: '2026-12', label: 'Activity log' },
   /** Assistant panel (⌘J): briefings, questions, voice, confirm-before-save commands. AI answers need migration 006. */
   assistant: { since: '2026-12', label: 'Assistant' },
+  /** Life: habits & routines, life goals & milestones, people & birthdays, warranties & maintenance, focus & time blocks. Needs migration 007. */
+  life: { since: '2026-12', label: 'Life' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

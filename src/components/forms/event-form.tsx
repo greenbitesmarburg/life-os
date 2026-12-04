@@ -77,6 +77,7 @@ export function EventForm({ initial, onDone }: { initial?: Partial<CalEvent>; on
         <Field label="Type" htmlFor="e-kind">
           <Select id="e-kind" value={kind} onChange={(e) => changeKind(e.target.value as EventKind)}>
             {EVENT_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+            {initial?.kind === 'focus' && <option value="focus">Focus block</option>}
           </Select>
         </Field>
       </div>

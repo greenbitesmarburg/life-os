@@ -100,7 +100,7 @@ export interface Task {
   updated_at: string;
 }
 
-export type EventKind = 'appointment' | 'personal' | 'birthday' | 'anniversary' | 'reminder' | 'meeting';
+export type EventKind = 'appointment' | 'personal' | 'birthday' | 'anniversary' | 'reminder' | 'meeting' | 'focus';   // focus: migration 007
 export interface CalEvent {
   id: UUID;
   workspace_id: UUID;
@@ -114,6 +114,7 @@ export interface CalEvent {
   all_day: boolean;
   recurrence: string | null;
   remind_minutes_before: number | null;
+  task_id?: UUID | null;   // time block for a task (migration 007)
 }
 
 export type BillingFrequency = 'one_time' | 'weekly' | 'monthly' | 'quarterly' | 'half_yearly' | 'yearly';
@@ -291,3 +292,30 @@ export interface AuditEntry {
   id: number; workspace_id: UUID; user_id: UUID | null; table_name: string; record_id: UUID | null; action: 'insert' | 'update' | 'delete';
   label: string | null; changed: string[] | null; created_at: string;
 }
+
+// ───────── Phase 2 · increment 4 (migration 007) ─────────
+export type LifeArea = 'health' | 'career' | 'finance' | 'relationships' | 'learning' | 'personal' | 'business' | 'home' | 'other';
+export interface LifeGoal {
+  id: UUID; workspace_id: UUID; title: string; area: LifeArea; why: string | null; target_date: string | null;
+  status: 'active' | 'paused' | 'achieved' | 'dropped'; achieved_at: string | null; color: string; position: number; created_at: string; updated_at: string;
+}
+export interface GoalMilestone { id: UUID; goal_id: UUID; workspace_id: UUID; title: string; due_date: string | null; done_at: string | null; position: number; created_at: string }
+export interface Habit {
+  id: UUID; workspace_id: UUID; goal_id: UUID | null; kind: 'habit' | 'routine'; title: string; frequency: 'daily' | 'weekly';
+  weekdays: number[]; per_week: number; time_of_day: 'morning' | 'midday' | 'evening' | 'any'; steps: string[]; color: string;
+  archived: boolean; position: number; created_at: string; updated_at: string;
+}
+export interface HabitLog { habit_id: UUID; workspace_id: UUID; day: string; note: string | null; created_at: string }
+export type ContactRelation = 'family' | 'partner' | 'friend' | 'colleague' | 'customer' | 'supplier' | 'other';
+export interface Contact {
+  id: UUID; workspace_id: UUID; name: string; relation: ContactRelation; email: string | null; phone: string | null;
+  birthday_month: number | null; birthday_day: number | null; birth_year: number | null; keep_in_touch_days: number | null; last_contact_on: string | null;
+  notes: string | null; archived: boolean; created_at: string; updated_at: string;
+}
+export type ItemCategory = 'electronics' | 'appliance' | 'vehicle' | 'furniture' | 'home' | 'tool' | 'sports' | 'equipment' | 'other';
+export interface OwnedItem {
+  id: UUID; workspace_id: UUID; name: string; category: ItemCategory; purchased_on: string | null; price: number | null; seller: string | null;
+  serial_number: string | null; warranty_until: string | null; document_id: UUID | null; maintenance_every_months: number | null;
+  last_maintenance_on: string | null; maintenance_note: string | null; notes: string | null; archived: boolean; created_at: string; updated_at: string;
+}
+export interface FocusSession { id: UUID; workspace_id: UUID; user_id: UUID; task_id: UUID | null; started_at: string; ended_at: string | null; planned_minutes: number; note: string | null; created_at: string }

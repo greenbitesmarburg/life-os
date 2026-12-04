@@ -4,7 +4,7 @@
  */
 import { addDays, endOfDay, endOfMonth, format, startOfDay, startOfMonth, subDays, subMonths } from 'date-fns';
 import { de as deLocale } from 'date-fns/locale';
-import type { Budget, CalEvent, Category, Contract, RecurringTransaction, Task, Transaction } from '../types';
+import type { Budget, CalEvent, Category, Contact, Contract, Habit, OwnedItem, RecurringTransaction, Task, Transaction } from '../types';
 import { buildAgenda, type AgendaItem } from './agenda';
 import { budgetVsActual } from './finance';
 import { forecast } from './insights';
@@ -12,6 +12,7 @@ import { contractSchedule, monthlyCost } from './contracts';
 import { classifyText, type ClassifyContext, type InboxSuggestion } from './classify';
 import { d, iso } from './dates';
 import { fmtMoney, round2 } from './money';
+import { habitStats, nextMaintenance, upcomingBirthdays, warranty } from './life';
 
 export type Lang = 'en' | 'de';
 export interface Snapshot {
@@ -24,6 +25,11 @@ export interface Snapshot {
   budgets: Budget[];
   categories: Category[];
   balance: number | null;        // all accounts, from the full history
+  // Life module (migration 007) — optional, empty when switched off or not migrated
+  contacts?: Contact[];
+  items?: OwnedItem[];
+  habits?: Habit[];
+  habitDays?: Record<string, string[]>;   // habit id → days ticked (last ~60 days)
 }
 
 export type Tone = 'info' | 'good' | 'warn' | 'bad';
@@ -114,6 +120,38 @@ function deadlineSection(lang: Lang, s: Snapshot, now: Date, days: number): Brie
   return items.length ? { key: 'deadlines', title: T(lang, 'Contract deadlines', 'Vertragsfristen'), items } : null;
 }
 
+function lifeSection(lang: Lang, s: Snapshot, now: Date, days: number): BriefSection | null {
+  const items: BriefItem[] = [];
+  for (const b of upcomingBirthdays(s.contacts ?? [], now, days)) {
+    const when = b.days === 0 ? T(lang, 'today', 'heute') : b.days === 1 ? T(lang, 'tomorrow', 'morgen') : fmtDay(lang, b.date);
+    items.push({ text: T(lang, `🎂 ${b.contact.name}'s birthday ${when}`, `🎂 ${b.contact.name} hat ${b.days === 0 ? 'heute' : b.days === 1 ? 'morgen' : `am ${when}`} Geburtstag`), sub: b.turning ? T(lang, `turns ${b.turning}`, `wird ${b.turning}`) : undefined, href: `/life?tab=people&open=${b.contact.id}`, tone: b.days <= 1 ? 'warn' : undefined });
+  }
+  for (const it of (s.items ?? []).filter((x) => !x.archived)) {
+    const w = warranty(it, now, days);
+    if (w.state === 'expiring') items.push({ text: T(lang, `Warranty of ${it.name} ends ${fmtDay(lang, d(it.warranty_until!))}`, `Garantie für ${it.name} endet ${fmtDay(lang, d(it.warranty_until!))}`), href: `/life?tab=things&open=${it.id}`, tone: 'warn' });
+    const m = nextMaintenance(it, now);
+    if (m && m.days <= days) items.push({ text: T(lang, `${m.days < 0 ? 'Overdue service' : 'Service due'}: ${it.name}`, `${m.days < 0 ? 'Wartung überfällig' : 'Wartung fällig'}: ${it.name}`), sub: it.maintenance_note ?? fmtDay(lang, d(m.date)), href: `/life?tab=things&open=${it.id}`, tone: m.days < 0 ? 'bad' : 'warn' });
+  }
+  return items.length ? { key: 'life', title: T(lang, 'People & things', 'Menschen & Dinge'), items } : null;
+}
+
+function habitSection(lang: Lang, s: Snapshot, now: Date, evening: boolean): BriefSection | null {
+  const hs = (s.habits ?? []).filter((h) => !h.archived);
+  if (!hs.length) return null;
+  const rows = hs.map((h) => ({ h, st: habitStats(h, s.habitDays?.[h.id] ?? [], now) })).filter((r) => r.h.frequency === 'weekly' ? r.st.thisWeek < r.h.per_week || r.st.doneToday : r.st.dueToday);
+  if (!rows.length) return null;
+  const open = rows.filter((r) => !r.st.doneToday);
+  return {
+    key: 'habits', title: T(lang, 'Habits', 'Gewohnheiten'),
+    note: T(lang, `${rows.length - open.length} of ${rows.length} done`, `${rows.length - open.length} von ${rows.length} erledigt`),
+    items: (evening ? open : rows).slice(0, 8).map((r) => ({
+      text: `${r.st.doneToday ? '✓ ' : ''}${r.h.title}`,
+      sub: r.st.current > 0 ? T(lang, `🔥 ${r.st.current} ${r.st.unit === 'days' ? 'day' : 'week'} streak`, `🔥 ${r.st.current} ${r.st.unit === 'days' ? 'Tage' : 'Wochen'} in Folge`) : undefined,
+      href: '/life?tab=habits', tone: (r.st.doneToday ? 'good' : evening && r.st.current > 0 ? 'warn' : undefined) as Tone | undefined,
+    })),
+  };
+}
+
 export function buildBriefing(s: Snapshot, type: BriefingType, lang: Lang, now: Date = new Date()): Briefing {
   const sections: BriefSection[] = [];
   const push = (x: BriefSection | null) => { if (x && x.items.length) sections.push(x); };
@@ -140,6 +178,8 @@ export function buildBriefing(s: Snapshot, type: BriefingType, lang: Lang, now: 
     const week = agenda(s, startOfDay(addDays(now, type === 'evening' ? 1 : 0)), endOfDay(addDays(now, 7)), now).filter((i) => i.source === 'payable' || i.source === 'recurring');
     const outflow = week.filter((i) => i.source === 'payable' || i.title.startsWith('Due')).reduce((x, i) => x + (i.amount ?? 0), 0);
     push({ key: 'money', title: T(lang, 'Payments in the next 7 days', 'Zahlungen in den nächsten 7 Tagen'), items: week.slice(0, 8).map((i) => agendaText(lang, i, true)), note: week.length ? T(lang, `${fmtMoney(outflow)} going out`, `${fmtMoney(outflow)} gehen raus`) : undefined });
+    push(habitSection(lang, s, now, type === 'evening'));
+    push(lifeSection(lang, s, now, type === 'evening' ? 7 : 14));
     push(deadlineSection(lang, s, now, 30));
     push(conflictSection(lang, s, now));
     push(riskSection(lang, s, now));
@@ -171,6 +211,7 @@ export function buildBriefing(s: Snapshot, type: BriefingType, lang: Lang, now: 
     const nextBills = next.filter((i) => i.source === 'payable' || i.source === 'recurring');
     push({ key: 'next', title: T(lang, 'Next 7 days', 'Nächste 7 Tage'), items: next.filter((i) => i.source !== 'recurring').slice(0, 10).map((i) => agendaText(lang, i, true)), note: nextBills.length ? T(lang, `${plural(lang, nextBills.length, ['payment', 'payments'], ['Zahlung', 'Zahlungen'])} due, ${fmtMoney(nextBills.reduce((x, i) => x + (i.amount ?? 0), 0))}`, `${plural(lang, nextBills.length, ['payment', 'payments'], ['Zahlung', 'Zahlungen'])} fällig, ${fmtMoney(nextBills.reduce((x, i) => x + (i.amount ?? 0), 0))}`) : undefined });
     push(conflictSection(lang, s, now));
+    push(lifeSection(lang, s, now, 14));
     push(deadlineSection(lang, s, now, 30));
     push(riskSection(lang, s, now));
     return { type, lang, title: T(lang, 'Weekly review', 'Wochenrückblick'), headline: [T(lang, `${done.length} done`, `${done.length} erledigt`), T(lang, `${fmtMoney(spent)} spent`, `${fmtMoney(spent)} ausgegeben`), T(lang, `${next.length} coming up`, `${next.length} stehen an`)].join(' · '), sections };
@@ -257,6 +298,12 @@ export function answerQuestion(question: string, s: Snapshot, lang: Lang, now: D
 
   if (/(balance|kontostand|guthaben|how much (money )?do i have|wie viel geld)/.test(q) && s.balance != null) {
     return { text: L(`Your accounts hold ${fmtMoney(s.balance)} in total.`, `Auf deinen Konten sind insgesamt ${fmtMoney(s.balance)}.`), items: [{ text: L('See the 30-day forecast', '30-Tage-Prognose ansehen'), href: '/finance?tab=insights' }] };
+  }
+
+  if (/(birthday|geburtstag|bday)/.test(q) && s.contacts) {
+    const list = upcomingBirthdays(s.contacts, now, 60);
+    return { text: list.length ? L(`${plural(lang, list.length, ['birthday', 'birthdays'], ['Geburtstag', 'Geburtstage'])} in the next 60 days.`, `${plural(lang, list.length, ['Geburtstag', 'Geburtstage'], ['Geburtstag', 'Geburtstage'])} in den nächsten 60 Tagen.`) : L('No birthdays in the next 60 days.', 'Keine Geburtstage in den nächsten 60 Tagen.'),
+      items: list.slice(0, 12).map((b) => ({ text: b.contact.name, sub: `${fmtDay(lang, b.date)}${b.turning ? ` · ${L('turns', 'wird')} ${b.turning}` : ''}`, href: `/life?tab=people&open=${b.contact.id}` })) };
   }
 
   if (/(cancel|kündig|contract|vertr[aä]g|renew|verläng)/.test(q)) {

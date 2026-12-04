@@ -22,7 +22,7 @@ import { NetWorthChart } from '@/components/charts';
 const str = (n: number | null | undefined) => (n == null ? '' : String(n).replace('.', ','));
 
 /** Shown instead of an error when migration 005 hasn't been run on the Supabase project yet. */
-function isMissingTable(e: unknown) {
+export function isMissingTable(e: unknown) {
   const m = errorMessage(e);
   return /does not exist|could not find the table|PGRST205|42P01/i.test(m);
 }
