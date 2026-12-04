@@ -52,7 +52,7 @@ function Tasks() {
   React.useEffect(() => { try { const v = localStorage.getItem('lifeos.tasks.view') as View | null; if (v) setView(v); } catch { /* ignore */ } }, []);
   const changeView = (v: View) => { setView(v); try { localStorage.setItem('lifeos.tasks.view', v); } catch { /* ignore */ } };
 
-  const { data: tasks, error, isLoading } = useRows<Task>('tasks', { key: `all:${showDone || view === 'board'}`, build: (b) => { let x = b.order('position'); if (!showDone && view !== 'board') x = x.neq('status', 'done'); return x.limit(2000); } });
+  const { data: tasks, error, isLoading } = useRows<Task>('tasks', { key: `all:${showDone || view === 'board'}`, paged: true, build: (b) => { let x = b.order('position').order('id'); if (!showDone && view !== 'board') x = x.neq('status', 'done'); return x; } });
   const { data: projects } = useRows<Project>('projects', { build: (b) => b.neq('status', 'archived').order('name') });
 
   const roots = (tasks ?? []).filter((t) => !t.parent_id);

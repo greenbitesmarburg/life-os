@@ -120,9 +120,12 @@ type Builder = ReturnType<ReturnType<ReturnType<typeof supabase>['from']>['selec
  * Loads rows of a workspace-scoped table for the current workspace selection.
  * The SWR key starts with the table name so mutations can revalidate every view of that table.
  */
+const PAGE = 1000;
+const PAGED_MAX = 50_000;
+
 export function useRows<T>(
   table: string,
-  opts: { select?: string; key?: string; build?: (q: Builder) => Builder; scoped?: boolean; enabled?: boolean } = {},
+  opts: { select?: string; key?: string; build?: (q: Builder) => Builder; scoped?: boolean; enabled?: boolean; paged?: boolean } = {},
   config?: SWRConfiguration,
 ) {
   const { scope } = useApp();
@@ -131,12 +134,25 @@ export function useRows<T>(
   return useSWR<T[]>(
     key,
     async () => {
-      let q = supabase().from(table).select(opts.select ?? '*') as Builder;
-      if (scoped) q = q.in('workspace_id', scope.length ? scope : ['00000000-0000-0000-0000-000000000000']);
-      if (opts.build) q = opts.build(q);
-      const { data, error } = await q;
-      if (error) throw error;
-      return (data ?? []) as T[];
+      const make = () => {
+        let q = supabase().from(table).select(opts.select ?? '*') as Builder;
+        if (scoped) q = q.in('workspace_id', scope.length ? scope : ['00000000-0000-0000-0000-000000000000']);
+        return opts.build ? opts.build(q) : q;
+      };
+      if (!opts.paged) {
+        const { data, error } = await make();
+        if (error) throw error;
+        return (data ?? []) as T[];
+      }
+      // The Supabase API returns at most 1000 rows per request; page through so long histories aren't cut off.
+      const out: T[] = [];
+      for (let from = 0; from < PAGED_MAX; from += PAGE) {
+        const { data, error } = await make().range(from, from + PAGE - 1);
+        if (error) throw error;
+        out.push(...((data ?? []) as T[]));
+        if (!data || data.length < PAGE) break;
+      }
+      return out;
     },
     { keepPreviousData: true, ...config },
   );

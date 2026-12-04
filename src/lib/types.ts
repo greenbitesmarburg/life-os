@@ -268,3 +268,25 @@ export interface AppNotification {
   read_at: string | null;
   created_at: string;
 }
+
+// ───────── Phase 2 · increment 2 ─────────
+export type BalanceSide = 'asset' | 'liability';
+export type BalanceCategory =
+  | 'cash' | 'savings' | 'investment' | 'pension' | 'property' | 'vehicle' | 'business_asset' | 'receivable' | 'other'
+  | 'loan' | 'mortgage' | 'credit_card' | 'tax' | 'leasing';
+export interface BalanceItem {
+  id: UUID; workspace_id: UUID; side: BalanceSide; category: BalanceCategory; name: string; value: number; currency: string;
+  interest_rate: number | null; monthly_payment: number | null; valued_at: string; notes: string | null; archived: boolean;
+  created_at: string; updated_at: string;
+}
+export interface NetWorthSnapshot { workspace_id: UUID; month: string; assets: number; liabilities: number; updated_at: string }
+export interface SavingsGoal {
+  id: UUID; workspace_id: UUID; kind: 'goal' | 'emergency_fund'; name: string; target_amount: number; target_date: string | null;
+  account_id: UUID | null; starting_amount: number; color: string; notes: string | null; archived: boolean; achieved_at: string | null;
+  created_at: string; updated_at: string;
+}
+export interface GoalContribution { id: UUID; goal_id: UUID; workspace_id: UUID; amount: number; contributed_on: string; note: string | null; created_at: string }
+export interface AuditEntry {
+  id: number; workspace_id: UUID; user_id: UUID | null; table_name: string; record_id: UUID | null; action: 'insert' | 'update' | 'delete';
+  label: string | null; changed: string[] | null; created_at: string;
+}

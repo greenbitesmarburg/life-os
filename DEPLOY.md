@@ -58,6 +58,27 @@ Optional, under **Authentication → Emails / SMTP**: Supabase's built-in mailer
 
 `vercel.json` already schedules `/api/cron/daily` once a day (05:00 UTC). Vercel sends your `CRON_SECRET` with it. Reminders also refresh whenever the app is open, so this needs nothing from you.
 
+## 6. Updating an existing project (database changes)
+
+New features sometimes come with a database update: a new file in `supabase/migrations/`. Vercel deploys the code by itself, but **Supabase needs the new SQL once**:
+
+1. Open Supabase → **SQL Editor → New query**.
+2. Paste the contents of the new migration file and click **Run**.
+
+| File | What it adds | Needed for |
+|---|---|---|
+| `20261204000005_wealth_goals_audit.sql` | assets and liabilities, net-worth history, savings goals and emergency fund, activity log | Finance → Wealth & goals, Settings → Activity |
+
+Until you run it, those screens show "One database update needed" and the rest of the app keeps working. Run each file only once. A **new** project only needs `setup.sql`, which already contains every migration.
+
+## 7. Switching features off
+
+Phase 2 features can be hidden without code changes. In Vercel → Settings → Environment Variables, set `NEXT_PUBLIC_DISABLED_FEATURES` to a comma-separated list, then redeploy:
+- `financeInsights`
+- `netWorth`
+- `goals`
+- `activityLog`
+
 ---
 
 ## If something goes wrong

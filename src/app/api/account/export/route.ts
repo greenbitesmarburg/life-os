@@ -7,7 +7,10 @@ export const dynamic = 'force-dynamic';
 const TABLES = [
   'workspaces', 'workspace_members', 'categories', 'accounts', 'projects', 'tasks', 'events', 'contracts',
   'recurring_transactions', 'transactions', 'budgets', 'document_folders', 'documents', 'document_links', 'inbox_items', 'notifications',
+  // Phase 2 (migration 005) — skipped if that migration hasn't been run yet
+  'balance_items', 'net_worth_snapshots', 'savings_goals', 'goal_contributions', 'audit_log',
 ] as const;
+const OPTIONAL = new Set<string>(['balance_items', 'net_worth_snapshots', 'savings_goals', 'goal_contributions', 'audit_log']);
 
 /**
  * GDPR data export (Art. 15/20): everything the signed-in user can read, as one JSON file.
@@ -26,12 +29,13 @@ export async function GET() {
   const { data: profile } = await db.from('profiles').select('*').eq('id', user.id).single();
   out.profile = profile;
 
-  for (const t of TABLES) {
+  tables: for (const t of TABLES) {
     const rows: unknown[] = [];
     // page through in chunks of 1000 (PostgREST default max)
     for (let from = 0; ; from += 1000) {
       const sel = t === 'documents' ? 'id, workspace_id, folder_id, title, doc_type, storage_path, file_name, mime_type, size_bytes, sha256, tags, document_date, ocr_text, ocr_engine, language, summary, translation, extracted, ai_confidence, ai_provider, created_at, updated_at' : '*';
-      const { data, error } = await db.from(t).select(sel).range(from, from + 999);
+      const { data, error } = await db.from(t).select(sel).order(t === 'net_worth_snapshots' ? 'month' : t === 'workspace_members' ? 'created_at' : 'id').range(from, from + 999);
+      if (error && OPTIONAL.has(t) && /does not exist|could not find the table/i.test(error.message)) continue tables;
       if (error) return NextResponse.json({ error: `${t}: ${error.message}` }, { status: 500 });
       rows.push(...(data ?? []));
       if (!data || data.length < 1000) break;

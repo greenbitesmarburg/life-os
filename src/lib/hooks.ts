@@ -27,7 +27,7 @@ export function useAgendaSources(from: Date, to: Date) {
 /** Transactions of the last N months plus every open item. */
 export function useFinanceData(months = 12) {
   const since = iso(subMonths(today(), months));
-  const txs = useRows<Transaction>('transactions', { key: `since:${since}`, build: (q) => q.or(`booking_date.gte.${since},status.eq.open,paid_at.gte.${since}`).order('booking_date', { ascending: false }).limit(5000) });
+  const txs = useRows<Transaction>('transactions', { key: `since:${since}`, paged: true, build: (q) => q.or(`booking_date.gte.${since},status.eq.open,paid_at.gte.${since}`).order('booking_date', { ascending: false }).order('id') });
   const budgets = useRows<Budget>('budgets');
   return { txs, budgets };
 }
@@ -37,3 +37,12 @@ export function useContracts() {
 }
 
 export const weekAhead = () => ({ from: addDays(today(), -1), to: addDays(today(), 8) });
+
+/**
+ * Every paid transaction (only the columns needed for balances), across the whole history.
+ * Exact balances need all of it, not just the last months shown in lists.
+ */
+export type PaidRow = Pick<Transaction, 'workspace_id' | 'account_id' | 'to_account_id' | 'kind' | 'amount' | 'status'>;
+export function useAllPaid() {
+  return useRows<PaidRow>('transactions', { key: 'all-paid', paged: true, select: 'workspace_id, account_id, to_account_id, kind, amount, status', build: (q) => q.eq('status', 'paid').order('id') });
+}

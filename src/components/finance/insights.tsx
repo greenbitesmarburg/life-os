@@ -1,11 +1,11 @@
 'use client';
 import * as React from 'react';
 import Papa from 'papaparse';
-import useSWR from 'swr';
 import { AlertTriangle, CalendarClock, Download, Info, Repeat, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase/client';
 import { useApp, useInvalidate, useRows } from '@/lib/data';
+import { useAllPaid } from '@/lib/hooks';
 import type { Budget, RecurringTransaction, Transaction } from '@/lib/types';
 import { fmtMoney } from '@/lib/domain/money';
 import { fmtDate, iso, today } from '@/lib/domain/dates';
@@ -18,25 +18,10 @@ import { Select } from '@/components/ui/form';
 import { Badge, Card, CardHeader, EmptyState, Progress, Skeleton, Stat } from '@/components/ui/misc';
 import { ForecastChart } from '@/components/charts';
 
-/** Paid amounts per workspace across the whole history (paged, so balances are exact beyond the 1000-row API limit). */
-function usePaidTotals() {
-  const { scope } = useApp();
-  return useSWR(['transactions', scope.join(','), 'paid-totals'], async () => {
-    const rows: Pick<Transaction, 'workspace_id' | 'kind' | 'amount' | 'status'>[] = [];
-    for (let from = 0; from < 200_000; from += 1000) {
-      const { data, error } = await supabase().from('transactions').select('workspace_id, kind, amount, status').in('workspace_id', scope.length ? scope : ['-']).eq('status', 'paid').order('id').range(from, from + 999);
-      if (error) throw error;
-      rows.push(...(data ?? []) as typeof rows);
-      if (!data || data.length < 1000) break;
-    }
-    return rows;
-  });
-}
-
 export function InsightsTab({ txs, budgets, onOpenTx }: { txs: Transaction[] | undefined; budgets: Budget[] | undefined; onOpenTx: (id: string) => void }) {
   const { workspaces, scope, accounts, categories, workspace } = useApp();
   const recurring = useRows<RecurringTransaction>('recurring_transactions');
-  const paid = usePaidTotals();
+  const paid = useAllPaid();
   const [horizon, setHorizon] = React.useState<30 | 60 | 90>(30);
 
   const wsInScope = workspaces.filter((w) => scope.includes(w.id));

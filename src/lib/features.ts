@@ -6,6 +6,12 @@
 export const FEATURES = {
   /** Finance → Insights: forecast, subscriptions, anomalies, health score, VAT overview, accountant export. */
   financeInsights: { since: '2026-12', label: 'Financial insights' },
+  /** Finance → Wealth: assets, liabilities, net worth history, debt payoff. Needs migration 005. */
+  netWorth: { since: '2026-12', label: 'Net worth' },
+  /** Savings goals and emergency fund inside the Wealth tab. Needs migration 005. */
+  goals: { since: '2026-12', label: 'Savings goals' },
+  /** Settings → Activity: the audit log of changes. Needs migration 005. */
+  activityLog: { since: '2026-12', label: 'Activity log' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

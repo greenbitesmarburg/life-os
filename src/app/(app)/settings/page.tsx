@@ -18,8 +18,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AiConsentDialog, useAiStatus } from '@/components/ai';
 import { NotificationPrefsForm } from '@/components/notification-prefs';
 import { WorkspaceSelect } from '@/components/forms/common';
+import { ActivityLog } from '@/components/activity-log';
+import { isEnabled } from '@/lib/features';
 
-const TABS = ['profile', 'workspaces', 'categories', 'accounts', 'notifications', 'privacy'] as const;
+const ACTIVITY = isEnabled('activityLog');
+const TABS = ['profile', 'workspaces', 'categories', 'accounts', 'notifications', 'privacy', ...(ACTIVITY ? ['activity'] : [])] as const;
 
 export default function SettingsPage() {
   return <Suspense><Settings /></Suspense>;
@@ -40,6 +43,7 @@ function Settings() {
           <TabsTrigger value="accounts">Accounts</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
           <TabsTrigger value="privacy">Privacy & data</TabsTrigger>
+          {ACTIVITY && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
         <TabsContent value="profile"><ProfileTab /></TabsContent>
         <TabsContent value="workspaces"><WorkspacesTab /></TabsContent>
@@ -47,6 +51,7 @@ function Settings() {
         <TabsContent value="accounts"><AccountsTab /></TabsContent>
         <TabsContent value="notifications"><Card><CardHeader title="Notifications" subtitle="Changes save automatically." /><div className="px-4 pb-4"><NotificationPrefsForm /></div></Card></TabsContent>
         <TabsContent value="privacy"><PrivacyTab /></TabsContent>
+        {ACTIVITY && <TabsContent value="activity"><ActivityLog /></TabsContent>}
       </Tabs>
     </div>
   );

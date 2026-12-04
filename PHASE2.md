@@ -1,6 +1,6 @@
 # Life OS — Phase 2: Intelligent Automation
 
-Status: **increment 1 shipped** (Financial intelligence). Each later increment ships as one migration plus one
+Status: **increments 1–2 shipped** (financial intelligence; net worth, goals and activity log). Each later increment ships as one migration plus one
 feature flag, without touching working MVP flows. This file is the change log for Phase 2.
 
 ## 1. MVP audit (4 Dec 2026)
@@ -18,9 +18,9 @@ feature flag, without touching working MVP flows. This file is the change log fo
 
 | Finding | Impact | Plan |
 |---|---|---|
-| List views load at most 1000 rows per query (Supabase API limit) even when the code asks for 5000. | Users with more than 1000 transactions in 24 months see truncated lists and totals. | Insights already pages through all rows for balances. Move the lists to paging or server-side aggregates in increment 2. |
+| List views loaded at most 1000 rows per query (Supabase API limit) even when the code asked for 5000. | Users with more than 1000 transactions in 24 months saw truncated lists and totals. | **Fixed in increment 2:** `useRows({ paged: true })` pages through results (up to 50k) for finance, tasks and goal contributions. |
 | The AI layer is Gemini-only, with no caching, usage counter or rate limit. | Free-tier quota can run out silently. | Increment 3: provider-independent AI layer. |
-| No audit log of user and automation actions. | Required for automations and sensitive actions. | Increment 2: `audit_log` table, append-only. |
+| No audit log of user and automation actions. | Required for automations and sensitive actions. | **Fixed in increment 2:** append-only `audit_log`, shown under Settings → Activity. |
 | No pgvector. | Semantic search and document Q&A not possible. | Increment 5 (Supabase supports `vector`). |
 | No external integrations (Google, Microsoft). | Mail and calendar sync not possible. | Increments 6–7. These need OAuth apps you create (see below). |
 
@@ -29,7 +29,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | # | Increment | Migration | Flag | Needs from you |
 |---|---|---|---|---|
 | **1** | **Financial intelligence**: 30/60/90-day cash-flow forecast, recurring and subscription detection, price-increase and overlap hints, spending anomalies, budget alerts, health score per workspace, German VAT overview, accountant CSV export | none | `financeInsights` | — |
-| 2 | Net worth and goals: assets, liabilities, savings goals, emergency fund; audit log; paged lists | `005_networth_goals_audit` | `netWorth`, `goals` | run the SQL |
+| **2** | **Net worth and goals**: assets, liabilities, net-worth history, debt payoff dates, savings goals, emergency fund, activity log, paged lists | `20261204000005_wealth_goals_audit` | `netWorth`, `goals`, `activityLog` | **run the SQL once** |
 | 3 | AI layer and assistant: provider-independent layer (Gemini, Groq or OpenRouter free tiers, optional Ollama) with caching, rate limits and usage meter; global command bar; create records from text or voice with confirmation; daily, weekly and monthly briefings in German and English | `006_ai_usage` | `assistant` | optional extra free API keys |
 | 4 | Life and goal management: goals, milestones, habits, routines, contacts and birthdays, warranties and maintenance, time-blocking and focus sessions | `007_life` | `life` | run the SQL |
 | 5 | Document intelligence: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `008_vectors` | `docAI` | run the SQL |
@@ -82,3 +82,44 @@ feature flag, without touching working MVP flows. This file is the change log fo
   - Monthly or quarterly output VAT (Umsatzsteuer) against input VAT (Vorsteuer) from recorded values, and flags expenses without VAT data.
   - Clearly labelled as an overview, not tax advice.
   - The accountant export is a semicolon CSV with German decimals and headers, including a "receipt attached" column.
+
+## 5. Increment 2 — what changed
+
+**Database** (`supabase/migrations/20261204000005_wealth_goals_audit.sql`, also appended to `setup.sql`):
+
+- `balance_items`: assets and liabilities, with a category, value, interest and monthly payment.
+- `net_worth_snapshots`: one row per workspace per month, written when the Wealth tab is opened.
+- `savings_goals`: goals and at most one emergency fund per workspace. A goal can follow a linked account balance.
+- `goal_contributions`: deposits and withdrawals. A guard trigger makes sure the goal belongs to the same workspace.
+- `audit_log`: append-only, written by triggers.
+  - Covers 10 tables: transactions, recurring payments, contracts, documents, budgets, accounts, balance items, goals, deposits and members.
+  - Stores who, what, when and which fields changed, but not the values (data minimisation).
+  - Users can read it but can't write or delete it.
+  - It's removed together with its workspace.
+- Row-level security on every new table, using the same `is_member` and `can_write` helpers.
+
+**Tested** against Postgres (PGlite) with stand-ins for Supabase auth and storage. 21 checks pass, both for the migration on top of 001–004 and for the combined `setup.sql`:
+
+- sign-up still works;
+- the activity log records inserts and updates (with the changed fields) and skips updates that change nothing;
+- one emergency fund per workspace;
+- other users can't read or write your rows, your activity log, or goals and accounts across workspaces;
+- users can't write to or delete from the activity log;
+- deleting a workspace or an account cascades without leaving orphaned activity entries.
+
+**App:**
+
+- `src/lib/domain/wealth.ts` (6 tests):
+  - net worth, where overdrawn accounts count as debt;
+  - debt payoff with the annuity formula and total interest;
+  - goal progress, pace, completion estimate and on-track status;
+  - average monthly expenses.
+- **Finance → Wealth & goals:**
+  - net worth with history chart and breakdown;
+  - assets (including automatic account balances) and liabilities with payoff dates;
+  - emergency fund suggested from your average spending (6 months personal, 3 months business);
+  - savings goals with progress rings and "Add money".
+- **Settings → Activity:** grouped by day, filterable by area.
+- **Paged loading:** `useRows({ paged: true })` for finance transactions, tasks and goal deposits. `useAllPaid()` gives exact balances across the whole history.
+- **GDPR export** now includes the new tables, and skips them if migration 005 hasn't run.
+- **Missing migration:** the new screens show a "run this SQL file" notice instead of an error.

@@ -106,3 +106,27 @@ export function ForecastChart({ data, height = 200 }: { data: { date: string; ba
     </div>
   );
 }
+
+export function NetWorthChart({ data, height = 180 }: { data: { month: string; net: number }[]; height?: number }) {
+  const reduce = useReducedMotion();
+  return (
+    <div style={{ height }} role="img" aria-label={`Net worth over the last ${data.length} months`}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <defs>
+            <linearGradient id="nw-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--c-lavender)" stopOpacity={0.35} />
+              <stop offset="100%" stopColor="var(--c-lavender)" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickFormatter={(v: string) => `${v.slice(5, 7)}/${v.slice(2, 4)}`} />
+          <YAxis tickLine={false} axisLine={false} width={52} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickFormatter={(v) => fmtMoney(v, 'EUR', { compact: true })} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmtMoney(Number(v)), 'Net worth']} labelFormatter={(v) => String(v).slice(0, 7)} />
+          <ReferenceLine y={0} stroke="var(--border)" />
+          <Area type="monotone" dataKey="net" stroke="var(--c-lavender)" strokeWidth={2} fill="url(#nw-fill)" isAnimationActive={!reduce} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
