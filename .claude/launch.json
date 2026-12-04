@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "life-os",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": ["-c", "cd /Users/zoraizfazal/Documents/Restaurants/Claude/life-os && exec npx next dev -p 3300"],
+      "port": 3300
+    }
+  ]
+}

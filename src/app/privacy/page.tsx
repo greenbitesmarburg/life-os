@@ -1,0 +1,40 @@
+import Link from 'next/link';
+
+export const metadata = { title: 'Privacy · Life OS' };
+
+/**
+ * Template privacy notice describing how this software processes data.
+ * The operator (you) must add their own name/contact as controller before offering it to others.
+ */
+export default function PrivacyPage() {
+  return (
+    <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed">
+      <Link href="/" className="text-primary hover:underline">← Back</Link>
+      <h1 className="mt-4 text-2xl font-semibold">Privacy notice</h1>
+      <p className="mt-2 text-muted-foreground">How Life OS handles your data. If you run Life OS for other people, add your name and contact details as the data controller here.</p>
+
+      <h2 className="mt-8 text-base font-semibold">What is stored</h2>
+      <p className="mt-2">Your account e-mail, the records you create (tasks, appointments, contracts, transactions, budgets, inbox notes) and documents you upload. Data is stored in the Supabase project configured by the operator; every table is protected by row-level security so only members of a workspace can read it.</p>
+
+      <h2 className="mt-6 text-base font-semibold">Documents</h2>
+      <p className="mt-2">Files are kept unchanged in a private storage bucket. They are only accessible through short-lived signed links created for you. Text recognition (OCR) runs in your browser — files are not sent to an OCR service.</p>
+
+      <h2 className="mt-6 text-base font-semibold">AI assistant (optional)</h2>
+      <p className="mt-2">The AI assistant is off until you give consent in Settings. When you choose to analyse an item with AI, only its recognised text is sent from the server to Google Gemini. Original files are never sent. On Google’s free tier, submitted content may be used by Google to improve its products, so avoid using the AI for highly sensitive documents. You can withdraw consent at any time; afterwards nothing is sent.</p>
+
+      <h2 className="mt-6 text-base font-semibold">Notifications and e-mail</h2>
+      <p className="mt-2">Reminders are generated from your own data. E-mail digests are only sent if you enable them and the operator has connected an n8n webhook, which then receives the digest text and your e-mail address.</p>
+
+      <h2 className="mt-6 text-base font-semibold">Your rights</h2>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        <li><strong>Access & portability:</strong> Settings → Privacy & data → Export my data downloads everything as JSON.</li>
+        <li><strong>Rectification:</strong> edit any record directly in the app.</li>
+        <li><strong>Erasure:</strong> Settings → Privacy & data → Delete account removes your account, all records and all stored files immediately.</li>
+        <li><strong>Withdraw consent:</strong> AI consent can be withdrawn in Settings at any time.</li>
+      </ul>
+
+      <h2 className="mt-6 text-base font-semibold">Cookies</h2>
+      <p className="mt-2">Only technically necessary cookies are used to keep you signed in. There is no tracking or analytics. Your theme and selected workspace are remembered in your browser’s local storage.</p>
+    </main>
+  );
+}

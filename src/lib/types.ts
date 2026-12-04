@@ -1,0 +1,270 @@
+// Hand-written row types mirroring supabase/migrations. Keep in sync with the SQL.
+
+export type UUID = string;
+export type WorkspaceKind = 'personal' | 'business' | 'custom';
+export type ColorName = 'sage' | 'lavender' | 'sky' | 'sand' | 'rose' | 'amber' | 'slate' | 'teal';
+export const COLOR_NAMES: ColorName[] = ['sage', 'lavender', 'sky', 'sand', 'rose', 'amber', 'teal', 'slate'];
+
+export interface NotificationPrefs {
+  in_app: boolean;
+  browser: boolean;
+  email: boolean;
+  daily_agenda: boolean;
+  weekly_review: boolean;
+  task_days_before: number;
+  payment_days_before: number;
+  appointment_minutes_before: number;
+  contract_days_before: number;
+}
+
+export interface Profile {
+  id: UUID;
+  display_name: string | null;
+  locale: string;
+  currency: string;
+  timezone: string;
+  ai_consent: boolean;
+  ai_consent_at: string | null;
+  notification_prefs: NotificationPrefs;
+  dashboard_widgets: string[];
+}
+
+export interface Workspace {
+  id: UUID;
+  owner_id: UUID;
+  name: string;
+  kind: WorkspaceKind;
+  color: ColorName;
+  icon: string;
+  currency: string;
+  vat_id: string | null;
+  archived: boolean;
+  position: number;
+  created_at: string;
+}
+
+export type CategoryScope = 'task' | 'finance' | 'event' | 'contract' | 'document';
+export interface Category {
+  id: UUID;
+  workspace_id: UUID;
+  scope: CategoryScope;
+  name: string;
+  color: ColorName;
+  parent_id: UUID | null;
+  finance_kind: 'income' | 'expense' | null;
+}
+
+export type AccountType = 'bank' | 'cash' | 'card' | 'paypal' | 'other';
+export interface Account {
+  id: UUID;
+  workspace_id: UUID;
+  name: string;
+  type: AccountType;
+  iban_last4: string | null;
+  opening_balance: number;
+  currency: string;
+  archived: boolean;
+}
+
+export interface Project {
+  id: UUID;
+  workspace_id: UUID;
+  name: string;
+  color: ColorName;
+  status: 'active' | 'on_hold' | 'done' | 'archived';
+  due_date: string | null;
+}
+
+export type TaskStatus = 'todo' | 'in_progress' | 'waiting' | 'done';
+export type Priority = 'low' | 'medium' | 'high' | 'urgent';
+export interface ChecklistItem { id: string; text: string; done: boolean }
+export interface Task {
+  id: UUID;
+  workspace_id: UUID;
+  project_id: UUID | null;
+  parent_id: UUID | null;
+  category_id: UUID | null;
+  title: string;
+  notes: string | null;
+  status: TaskStatus;
+  priority: Priority;
+  due_at: string | null;
+  due_all_day: boolean;
+  checklist: ChecklistItem[];
+  recurrence: string | null;
+  recurrence_source: UUID | null;
+  position: number;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type EventKind = 'appointment' | 'personal' | 'birthday' | 'anniversary' | 'reminder' | 'meeting';
+export interface CalEvent {
+  id: UUID;
+  workspace_id: UUID;
+  category_id: UUID | null;
+  kind: EventKind;
+  title: string;
+  description: string | null;
+  location: string | null;
+  start_at: string;
+  end_at: string | null;
+  all_day: boolean;
+  recurrence: string | null;
+  remind_minutes_before: number | null;
+}
+
+export type BillingFrequency = 'one_time' | 'weekly' | 'monthly' | 'quarterly' | 'half_yearly' | 'yearly';
+export type ContractStatus = 'active' | 'cancellation_planned' | 'cancellation_sent' | 'cancelled' | 'expired';
+export interface Contract {
+  id: UUID;
+  workspace_id: UUID;
+  category_id: UUID | null;
+  account_id: UUID | null;
+  partner: string;
+  title: string;
+  contract_number: string | null;
+  is_subscription: boolean;
+  start_date: string;
+  initial_term_months: number | null;
+  end_date: string | null;
+  auto_renew: boolean;
+  renewal_term_months: number;
+  notice_period_value: number;
+  notice_period_unit: 'days' | 'weeks' | 'months';
+  notice_anytime: boolean;
+  billing_frequency: BillingFrequency;
+  amount: number;
+  currency: string;
+  remind_days_before: number;
+  status: ContractStatus;
+  cancellation_sent_at: string | null;
+  cancellation_confirmed_at: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export type TxKind = 'income' | 'expense' | 'transfer';
+export type TxStatus = 'paid' | 'open';
+export type PaymentMethod = 'bank_transfer' | 'direct_debit' | 'card' | 'cash' | 'paypal' | 'other';
+export interface Transaction {
+  id: UUID;
+  workspace_id: UUID;
+  kind: TxKind;
+  status: TxStatus;
+  amount: number;
+  net_amount: number | null;
+  vat_amount: number | null;
+  vat_rate: number | null;
+  currency: string;
+  booking_date: string;
+  due_date: string | null;
+  paid_at: string | null;
+  counterparty: string | null;
+  description: string | null;
+  invoice_number: string | null;
+  category_id: UUID | null;
+  account_id: UUID | null;
+  to_account_id: UUID | null;
+  payment_method: PaymentMethod | null;
+  recurring_id: UUID | null;
+  contract_id: UUID | null;
+  import_hash: string | null;
+  source: 'manual' | 'ocr' | 'csv' | 'recurring' | 'inbox';
+  created_at: string;
+}
+
+export interface RecurringTransaction {
+  id: UUID;
+  workspace_id: UUID;
+  contract_id: UUID | null;
+  category_id: UUID | null;
+  account_id: UUID | null;
+  kind: 'income' | 'expense';
+  counterparty: string;
+  description: string | null;
+  amount: number;
+  currency: string;
+  payment_method: PaymentMethod | null;
+  frequency: Exclude<BillingFrequency, 'one_time'>;
+  start_date: string;
+  end_date: string | null;
+  auto_paid: boolean;
+  active: boolean;
+  generated_until: string | null;
+}
+
+export interface Budget {
+  id: UUID;
+  workspace_id: UUID;
+  category_id: UUID | null;
+  amount: number;
+  period: 'monthly' | 'yearly';
+}
+
+export type DocumentType = 'invoice' | 'receipt' | 'contract' | 'letter' | 'insurance' | 'tax' | 'id' | 'medical' | 'personal' | 'other';
+export interface DocumentRow {
+  id: UUID;
+  workspace_id: UUID;
+  folder_id: UUID | null;
+  title: string;
+  doc_type: DocumentType;
+  storage_path: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  tags: string[];
+  document_date: string | null;
+  ocr_text: string | null;
+  ocr_engine: string | null;
+  language: string | null;
+  summary: string | null;
+  translation: string | null;
+  extracted: Record<string, unknown> | null;
+  ai_confidence: number | null;
+  ai_provider: string | null;
+  created_at: string;
+}
+
+export interface DocumentFolder { id: UUID; workspace_id: UUID; name: string; parent_id: UUID | null }
+
+export interface DocumentLink {
+  id: UUID;
+  document_id: UUID;
+  task_id: UUID | null;
+  transaction_id: UUID | null;
+  contract_id: UUID | null;
+  event_id: UUID | null;
+}
+
+export type RecordType = 'task' | 'event' | 'expense' | 'income' | 'contract' | 'document';
+export interface InboxItem {
+  id: UUID;
+  user_id: UUID;
+  workspace_id: UUID | null;
+  raw_text: string | null;
+  document_id: UUID | null;
+  status: 'new' | 'processed' | 'dismissed';
+  suggestion: import('./domain/classify').InboxSuggestion | null;
+  confidence: number | null;
+  provider: string | null;
+  created_record_type: string | null;
+  created_record_id: UUID | null;
+  created_at: string;
+}
+
+export interface AppNotification {
+  id: UUID;
+  user_id: UUID;
+  workspace_id: UUID | null;
+  kind: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  due_at: string | null;
+  dedupe_key: string;
+  read_at: string | null;
+  created_at: string;
+}

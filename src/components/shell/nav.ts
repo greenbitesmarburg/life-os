@@ -1,0 +1,18 @@
+import { CalendarDays, CheckSquare, FileText, Inbox, LayoutDashboard, ScrollText, Settings, Wallet, Bell } from 'lucide-react';
+
+export const NAV = [
+  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/inbox', label: 'Smart Inbox', icon: Inbox },
+  { href: '/tasks', label: 'Tasks', icon: CheckSquare },
+  { href: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { href: '/finance', label: 'Finance', icon: Wallet },
+  { href: '/contracts', label: 'Contracts', icon: ScrollText },
+  { href: '/documents', label: 'Documents', icon: FileText },
+] as const;
+
+export const SECONDARY = [
+  { href: '/notifications', label: 'Notifications', icon: Bell },
+  { href: '/settings', label: 'Settings', icon: Settings },
+] as const;
+
+export const MOBILE = ['/', '/tasks', '/calendar', '/finance'] as const;

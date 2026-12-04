@@ -1,0 +1,57 @@
+import { NextResponse } from 'next/server';
+import { supabaseServer } from '@/lib/supabase/server';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const TABLES = [
+  'workspaces', 'workspace_members', 'categories', 'accounts', 'projects', 'tasks', 'events', 'contracts',
+  'recurring_transactions', 'transactions', 'budgets', 'document_folders', 'documents', 'document_links', 'inbox_items', 'notifications',
+] as const;
+
+/**
+ * GDPR data export (Art. 15/20): everything the signed-in user can read, as one JSON file.
+ * Runs as the user (RLS applies). Original documents are included as signed links valid for 7 days.
+ */
+export async function GET() {
+  const db = await supabaseServer();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+
+  const out: Record<string, unknown> = {
+    exported_at: new Date().toISOString(),
+    format: 'life-os-export/1',
+    user: { id: user.id, email: user.email, created_at: user.created_at },
+  };
+  const { data: profile } = await db.from('profiles').select('*').eq('id', user.id).single();
+  out.profile = profile;
+
+  for (const t of TABLES) {
+    const rows: unknown[] = [];
+    // page through in chunks of 1000 (PostgREST default max)
+    for (let from = 0; ; from += 1000) {
+      const sel = t === 'documents' ? 'id, workspace_id, folder_id, title, doc_type, storage_path, file_name, mime_type, size_bytes, sha256, tags, document_date, ocr_text, ocr_engine, language, summary, translation, extracted, ai_confidence, ai_provider, created_at, updated_at' : '*';
+      const { data, error } = await db.from(t).select(sel).range(from, from + 999);
+      if (error) return NextResponse.json({ error: `${t}: ${error.message}` }, { status: 500 });
+      rows.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    out[t] = rows;
+  }
+
+  const docs = out.documents as { storage_path: string }[];
+  const links: Record<string, string> = {};
+  for (let i = 0; i < docs.length; i += 100) {
+    const { data } = await db.storage.from('documents').createSignedUrls(docs.slice(i, i + 100).map((d) => d.storage_path), 7 * 24 * 3600);
+    data?.forEach((s) => { if (s.path && s.signedUrl) links[s.path] = s.signedUrl; });
+  }
+  out.document_files = { note: 'Download links for your original files, valid for 7 days from export.', links };
+
+  return new NextResponse(JSON.stringify(out, null, 2), {
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': `attachment; filename="life-os-export-${new Date().toISOString().slice(0, 10)}.json"`,
+      'cache-control': 'no-store',
+    },
+  });
+}

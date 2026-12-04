@@ -1,0 +1,83 @@
+'use client';
+import * as React from 'react';
+import { useReducedMotion } from 'framer-motion';
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, ComposedChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { fmtMoney } from '@/lib/domain/money';
+import { colorVar } from '@/lib/utils';
+import type { MonthTotals } from '@/lib/domain/finance';
+
+const tooltipStyle = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12, color: 'var(--foreground)' };
+
+export function CashflowChart({ data, height = 220 }: { data: MonthTotals[]; height?: number }) {
+  const reduce = useReducedMotion();
+  return (
+    <div style={{ height }} role="img" aria-label={`Cash flow for the last ${data.length} months`}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} />
+          <YAxis tickLine={false} axisLine={false} width={48} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickFormatter={(v) => fmtMoney(v, 'EUR', { compact: true })} />
+          <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--muted)' }} formatter={(v) => fmtMoney(Number(v))} />
+          <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+          <Bar dataKey="income" name="Income" fill="var(--c-sage)" radius={[4, 4, 0, 0]} isAnimationActive={!reduce} maxBarSize={28} />
+          <Bar dataKey="expense" name="Expenses" fill="var(--c-rose)" radius={[4, 4, 0, 0]} isAnimationActive={!reduce} maxBarSize={28} />
+          <Line dataKey="net" name="Net" stroke="var(--c-lavender)" strokeWidth={2} dot={false} isAnimationActive={!reduce} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function CategoryDonut({ data, height = 220 }: { data: { name: string; value: number; color: string }[]; height?: number }) {
+  const reduce = useReducedMotion();
+  const palette = ['sage', 'lavender', 'sky', 'sand', 'rose', 'amber', 'teal', 'slate'];
+  const total = data.reduce((s, d) => s + d.value, 0);
+  const top = data.slice(0, 7);
+  const rest = data.slice(7).reduce((s, d) => s + d.value, 0);
+  const rows = rest > 0 ? [...top, { name: 'Other', value: rest, color: 'slate' }] : top;
+  return (
+    <div className="grid items-center gap-4 sm:grid-cols-[180px_1fr]">
+      <div style={{ height: Math.min(height, 180) }} role="img" aria-label="Spending by category">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={rows} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="95%" paddingAngle={2} isAnimationActive={!reduce} stroke="var(--card)">
+              {rows.map((r, i) => <Cell key={r.name} fill={colorVar(r.color !== 'sage' ? r.color : palette[i % palette.length])} />)}
+            </Pie>
+            <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtMoney(Number(v))} />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <ul className="space-y-1.5 text-sm">
+        {rows.map((r, i) => (
+          <li key={r.name} className="flex items-center gap-2">
+            <span className="size-2.5 shrink-0 rounded-full" style={{ background: colorVar(r.color !== 'sage' ? r.color : palette[i % palette.length]) }} />
+            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+            <span className="tabular-nums text-muted-foreground">{total ? Math.round((r.value / total) * 100) : 0}%</span>
+            <span className="w-24 text-right tabular-nums">{fmtMoney(r.value)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function BudgetChart({ data, height = 240 }: { data: { name: string; limit: number; spent: number }[]; height?: number }) {
+  const reduce = useReducedMotion();
+  return (
+    <div style={{ height }} role="img" aria-label="Budget versus actual">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} layout="vertical" margin={{ left: 8, right: 16 }}>
+          <CartesianGrid horizontal={false} stroke="var(--border)" />
+          <XAxis type="number" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickFormatter={(v) => fmtMoney(v, 'EUR', { compact: true })} />
+          <YAxis type="category" dataKey="name" width={110} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: 'var(--foreground)' }} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtMoney(Number(v))} cursor={{ fill: 'var(--muted)' }} />
+          <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12 }} />
+          <Bar dataKey="limit" name="Budget" fill="var(--c-sky)" fillOpacity={0.35} radius={[0, 4, 4, 0]} isAnimationActive={!reduce} />
+          <Bar dataKey="spent" name="Spent" radius={[0, 4, 4, 0]} isAnimationActive={!reduce}>
+            {data.map((d) => <Cell key={d.name} fill={d.spent > d.limit ? 'var(--destructive)' : 'var(--c-sage)'} />)}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

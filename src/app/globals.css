@@ -1,0 +1,158 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --radius: 0.85rem;
+  /* warm neutrals */
+  --background: #faf8f4;
+  --foreground: #27261f;
+  --card: #ffffff;
+  --card-foreground: #27261f;
+  --muted: #f1eee8;
+  --muted-foreground: #66625a;
+  --border: #e6e1d8;
+  --input: #ddd7cc;
+  --ring: #5b8a68;
+  /* brand */
+  --primary: #4d7a5a;            /* sage, 5.0:1 on white */
+  --primary-foreground: #ffffff;
+  --accent: #ece8f7;              /* soft lavender surface */
+  --accent-foreground: #3f3570;
+  --destructive: #b4423a;
+  --destructive-foreground: #ffffff;
+  --success: #3f7d4e;
+  --warning: #a86512;
+  /* palette used for workspaces, categories, charts */
+  --c-sage: #6f9a7a;
+  --c-lavender: #9488d0;
+  --c-sky: #5c9ccf;
+  --c-sand: #c4a46e;
+  --c-rose: #cf7d85;
+  --c-amber: #d69a3a;
+  --c-teal: #4f9e98;
+  --c-slate: #7d8590;
+  --sidebar: #f4f1ea;
+
+  /* FullCalendar classic theme → app palette */
+  --fc-classic-button: var(--card);
+  --fc-classic-button-border: var(--border);
+  --fc-classic-button-strong: var(--muted);
+  --fc-classic-button-strong-border: var(--input);
+  --fc-classic-button-outline: var(--ring);
+  --fc-classic-button-foreground: var(--foreground);
+  --fc-classic-primary: var(--primary);
+  --fc-classic-primary-foreground: var(--primary-foreground);
+  --fc-classic-today: #e9f1e9;
+  --fc-classic-highlight: #ece8f799;
+  --fc-classic-now: var(--destructive);
+  --fc-classic-background: var(--card);
+  --fc-classic-foreground: var(--foreground);
+  --fc-classic-muted-foreground: var(--muted-foreground);
+  --fc-classic-border: var(--border);
+  --fc-classic-event: var(--fc-classic-primary);
+  --fc-classic-event-contrast: var(--fc-classic-primary-foreground);
+  --fc-classic-background-event: var(--c-sage);
+  --fc-classic-background-event-opacity: 15%;
+  --fc-classic-background-event-foreground-opacity: 50%;
+  --fc-classic-small-dot-width: 8px;
+  --fc-classic-large-dot-width: 10px;
+  --fc-classic-faint: #0000000a;
+  --fc-classic-muted: #00000012;
+  --fc-classic-strong: #00000022;
+  --fc-classic-faint-foreground: #a8a297;
+  --fc-classic-strong-border: #b9b2a5;
+}
+
+.dark {
+  --background: #141614;
+  --foreground: #ebe8e1;
+  --card: #1c1f1d;
+  --card-foreground: #ebe8e1;
+  --muted: #252926;
+  --muted-foreground: #a5a197;
+  --border: #2f3430;
+  --input: #3a403b;
+  --ring: #8db99a;
+  --primary: #8db99a;
+  --primary-foreground: #122016;
+  --accent: #2a2640;
+  --accent-foreground: #d9d3f6;
+  --destructive: #e0736a;
+  --destructive-foreground: #1a0d0c;
+  --success: #86c294;
+  --warning: #e3ad5c;
+  --c-sage: #86b292;
+  --c-lavender: #aca1e6;
+  --c-sky: #7fb6e3;
+  --c-sand: #d6bb88;
+  --c-rose: #e0959c;
+  --c-amber: #e8b05a;
+  --c-teal: #6dbdb6;
+  --c-slate: #9aa3ad;
+  --sidebar: #181b19;
+  --fc-classic-today: #20302433;
+  --fc-classic-highlight: #2a264099;
+  --fc-classic-faint: #ffffff0a;
+  --fc-classic-muted: #ffffff12;
+  --fc-classic-strong: #ffffff22;
+  --fc-classic-faint-foreground: #6f6b63;
+  --fc-classic-strong-border: #4a504b;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-sidebar: var(--sidebar);
+  --color-sage: var(--c-sage);
+  --color-lavender: var(--c-lavender);
+  --color-sky: var(--c-sky);
+  --color-sand: var(--c-sand);
+  --color-rose: var(--c-rose);
+  --color-amber: var(--c-amber);
+  --color-teal: var(--c-teal);
+  --color-slate: var(--c-slate);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 3px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { -webkit-tap-highlight-color: transparent; }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  ::selection { background: var(--accent); color: var(--accent-foreground); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* FullCalendar polish */
+.fc { --fc-classic-border-style: solid; font-size: 0.85rem; }
+.fc .fc-toolbar-title { font-size: 1.05rem; font-weight: 600; }
+.fc-event { cursor: pointer; border-radius: 6px; }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }

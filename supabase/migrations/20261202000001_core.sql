@@ -1,0 +1,526 @@
+-- Life OS — core schema
+-- Every business record belongs to exactly one workspace. Access is decided by
+-- workspace membership (owner today, shared workspaces in Phase 2), enforced by RLS.
+-- Calendar entries for tasks, payments and contract deadlines are NOT stored twice:
+-- the calendar reads them from their own tables (single source of truth).
+
+create extension if not exists pgcrypto;
+
+-- ───────────────────────── helpers ─────────────────────────
+create or replace function public.tags_text(t text[]) returns text
+language sql immutable parallel safe as $$ select coalesce(array_to_string(t, ' '), '') $$;
+
+create or replace function public.touch_updated_at() returns trigger
+language plpgsql as $$ begin new.updated_at = now(); return new; end $$;
+
+-- ───────────────────────── profiles ─────────────────────────
+create table public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text,
+  locale text not null default 'en',
+  currency text not null default 'EUR' check (char_length(currency) = 3),
+  timezone text not null default 'Europe/Berlin',
+  ai_consent boolean not null default false,          -- consent to send content to external AI
+  ai_consent_at timestamptz,
+  notification_prefs jsonb not null default jsonb_build_object(
+    'in_app', true, 'browser', false, 'email', false,
+    'daily_agenda', true, 'weekly_review', true,
+    'task_days_before', 1, 'payment_days_before', 3, 'appointment_minutes_before', 60,
+    'contract_days_before', 30
+  ),
+  dashboard_widgets jsonb not null default '["agenda","overdue","tasks","money","cashflow","budgets","contracts","upcoming"]',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create trigger profiles_touch before update on public.profiles for each row execute function touch_updated_at();
+
+-- ───────────────────────── workspaces ─────────────────────────
+create type public.workspace_kind as enum ('personal', 'business', 'custom');
+create type public.member_role as enum ('owner', 'editor', 'viewer');
+
+create table public.workspaces (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 80),
+  kind public.workspace_kind not null default 'custom',
+  color text not null default 'sage',
+  icon text not null default 'folder',
+  currency text not null default 'EUR',
+  vat_id text,
+  archived boolean not null default false,
+  position int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create trigger workspaces_touch before update on public.workspaces for each row execute function touch_updated_at();
+
+create table public.workspace_members (
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role public.member_role not null default 'owner',
+  created_at timestamptz not null default now(),
+  primary key (workspace_id, user_id)
+);
+create index on public.workspace_members (user_id);
+
+-- security definer so policies on workspace_members itself don't recurse
+create or replace function public.is_member(ws uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from workspace_members where workspace_id = ws and user_id = auth.uid());
+$$;
+create or replace function public.can_write(ws uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from workspace_members where workspace_id = ws and user_id = auth.uid() and role in ('owner','editor'));
+$$;
+
+create or replace function public.add_owner_membership() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into workspace_members (workspace_id, user_id, role) values (new.id, new.owner_id, 'owner')
+  on conflict do nothing;
+  return new;
+end $$;
+create trigger workspaces_owner after insert on public.workspaces for each row execute function add_owner_membership();
+
+-- new sign-up → profile + Personal workspace
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into profiles (id, display_name) values (new.id, coalesce(new.raw_user_meta_data->>'display_name', split_part(new.email, '@', 1)));
+  insert into workspaces (owner_id, name, kind, color, icon, position) values (new.id, 'Personal', 'personal', 'sage', 'home', 0);
+  return new;
+end $$;
+create trigger on_auth_user_created after insert on auth.users for each row execute function handle_new_user();
+
+-- ───────────────────────── shared reference data ─────────────────────────
+create type public.category_scope as enum ('task', 'finance', 'event', 'contract', 'document');
+
+create table public.categories (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  scope public.category_scope not null,
+  name text not null check (char_length(name) between 1 and 60),
+  color text not null default 'sage',
+  parent_id uuid references public.categories(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (workspace_id, scope, name)
+);
+
+create type public.account_type as enum ('bank', 'cash', 'card', 'paypal', 'other');
+create table public.accounts (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  name text not null,
+  type public.account_type not null default 'bank',
+  iban_last4 text check (iban_last4 is null or iban_last4 ~ '^[0-9A-Za-z]{2,4}$'),
+  opening_balance numeric(14,2) not null default 0,
+  currency text not null default 'EUR',
+  archived boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table public.projects (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  name text not null,
+  color text not null default 'lavender',
+  status text not null default 'active' check (status in ('active','on_hold','done','archived')),
+  due_date date,
+  created_at timestamptz not null default now()
+);
+
+-- ───────────────────────── documents ─────────────────────────
+create table public.document_folders (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  name text not null,
+  parent_id uuid references public.document_folders(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+create type public.document_type as enum ('invoice','receipt','contract','letter','insurance','tax','id','medical','personal','other');
+
+create table public.documents (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  folder_id uuid references public.document_folders(id) on delete set null,
+  uploaded_by uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title text not null,
+  doc_type public.document_type not null default 'other',
+  storage_path text not null unique,          -- private bucket "documents"; original is never modified
+  file_name text not null,
+  mime_type text not null,
+  size_bytes bigint not null check (size_bytes >= 0),
+  sha256 text not null,                        -- duplicate-upload guard
+  tags text[] not null default '{}',
+  document_date date,
+  ocr_text text,
+  ocr_engine text,                             -- 'tesseract' | 'pdf-text' | null
+  language text,
+  summary text,
+  translation text,
+  extracted jsonb,                             -- validated AI / rule-based extraction
+  ai_confidence numeric(3,2) check (ai_confidence is null or ai_confidence between 0 and 1),
+  ai_provider text,                            -- 'gemini' | 'rules'
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  search tsvector generated always as (
+    setweight(to_tsvector('simple', coalesce(title,'')), 'A') ||
+    setweight(to_tsvector('simple', public.tags_text(tags)), 'A') ||
+    setweight(to_tsvector('simple', coalesce(summary,'')), 'B') ||
+    setweight(to_tsvector('simple', coalesce(ocr_text,'')), 'C')
+  ) stored,
+  unique (workspace_id, sha256)
+);
+create index on public.documents using gin (search);
+create index on public.documents (workspace_id, created_at desc);
+create trigger documents_touch before update on public.documents for each row execute function touch_updated_at();
+
+-- ───────────────────────── tasks ─────────────────────────
+create type public.task_status as enum ('todo', 'in_progress', 'waiting', 'done');
+create type public.priority as enum ('low', 'medium', 'high', 'urgent');
+
+create table public.tasks (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  project_id uuid references public.projects(id) on delete set null,
+  parent_id uuid references public.tasks(id) on delete cascade,     -- subtasks
+  category_id uuid references public.categories(id) on delete set null,
+  title text not null check (char_length(title) between 1 and 300),
+  notes text,
+  status public.task_status not null default 'todo',
+  priority public.priority not null default 'medium',
+  due_at timestamptz,
+  due_all_day boolean not null default true,
+  checklist jsonb not null default '[]',      -- [{id, text, done}]
+  recurrence text,                             -- RFC 5545 RRULE, e.g. FREQ=WEEKLY;BYDAY=MO
+  recurrence_source uuid references public.tasks(id) on delete set null,
+  position double precision not null default 0,
+  completed_at timestamptz,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  search tsvector generated always as (to_tsvector('simple', coalesce(title,'') || ' ' || coalesce(notes,''))) stored
+);
+create index on public.tasks (workspace_id, status, position);
+create index on public.tasks (workspace_id, due_at);
+create index on public.tasks using gin (search);
+-- a recurring task spawns exactly one successor per due date
+create unique index tasks_recurrence_once on public.tasks (recurrence_source, due_at) where recurrence_source is not null;
+create trigger tasks_touch before update on public.tasks for each row execute function touch_updated_at();
+
+create or replace function public.task_completed_at() returns trigger language plpgsql as $$
+begin
+  if new.status = 'done' and (old is null or old.status <> 'done') then new.completed_at = now();
+  elsif new.status <> 'done' then new.completed_at = null; end if;
+  return new;
+end $$;
+create trigger tasks_completed before insert or update of status on public.tasks for each row execute function task_completed_at();
+
+-- ───────────────────────── appointments / events ─────────────────────────
+create type public.event_kind as enum ('appointment', 'personal', 'birthday', 'anniversary', 'reminder', 'meeting');
+
+create table public.events (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  category_id uuid references public.categories(id) on delete set null,
+  kind public.event_kind not null default 'appointment',
+  title text not null check (char_length(title) between 1 and 300),
+  description text,
+  location text,
+  start_at timestamptz not null,
+  end_at timestamptz,
+  all_day boolean not null default false,
+  recurrence text,                              -- RRULE; birthdays default to FREQ=YEARLY
+  remind_minutes_before int check (remind_minutes_before is null or remind_minutes_before >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  search tsvector generated always as (to_tsvector('simple', coalesce(title,'') || ' ' || coalesce(description,'') || ' ' || coalesce(location,''))) stored,
+  check (end_at is null or end_at >= start_at)
+);
+create index on public.events (workspace_id, start_at);
+create index on public.events using gin (search);
+create trigger events_touch before update on public.events for each row execute function touch_updated_at();
+
+-- ───────────────────────── contracts & subscriptions ─────────────────────────
+create type public.billing_frequency as enum ('one_time', 'weekly', 'monthly', 'quarterly', 'half_yearly', 'yearly');
+create type public.contract_status as enum ('active', 'cancellation_planned', 'cancellation_sent', 'cancelled', 'expired');
+
+create table public.contracts (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  category_id uuid references public.categories(id) on delete set null,
+  account_id uuid references public.accounts(id) on delete set null,
+  partner text not null check (char_length(partner) between 1 and 200),
+  title text not null check (char_length(title) between 1 and 200),
+  contract_number text,
+  is_subscription boolean not null default false,
+  start_date date not null,
+  initial_term_months int check (initial_term_months is null or initial_term_months > 0),
+  end_date date,                                -- explicit fixed end, else derived from term
+  auto_renew boolean not null default true,
+  renewal_term_months int not null default 12 check (renewal_term_months > 0),
+  notice_period_value int not null default 0 check (notice_period_value >= 0),
+  notice_period_unit text not null default 'months' check (notice_period_unit in ('days','weeks','months')),
+  notice_anytime boolean not null default false, -- §309 BGB style: cancellable any time with notice after the initial term
+  billing_frequency public.billing_frequency not null default 'monthly',
+  amount numeric(12,2) not null default 0 check (amount >= 0),
+  currency text not null default 'EUR',
+  remind_days_before int not null default 30 check (remind_days_before between 0 and 365),
+  status public.contract_status not null default 'active',
+  cancellation_sent_at date,
+  cancellation_confirmed_at date,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  search tsvector generated always as (to_tsvector('simple', coalesce(partner,'') || ' ' || coalesce(title,'') || ' ' || coalesce(contract_number,'') || ' ' || coalesce(notes,''))) stored,
+  check (end_date is null or end_date >= start_date)
+);
+create index on public.contracts (workspace_id, status);
+create index on public.contracts using gin (search);
+create trigger contracts_touch before update on public.contracts for each row execute function touch_updated_at();
+
+-- ───────────────────────── finance ─────────────────────────
+create type public.tx_kind as enum ('income', 'expense', 'transfer');
+create type public.tx_status as enum ('paid', 'open');   -- open income = receivable, open expense = payable
+create type public.payment_method as enum ('bank_transfer', 'direct_debit', 'card', 'cash', 'paypal', 'other');
+
+-- Recurring templates. Instances are materialised into transactions (one per date, enforced by a unique index).
+create table public.recurring_transactions (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  contract_id uuid references public.contracts(id) on delete set null,
+  category_id uuid references public.categories(id) on delete set null,
+  account_id uuid references public.accounts(id) on delete set null,
+  kind public.tx_kind not null check (kind <> 'transfer'),
+  counterparty text not null,
+  description text,
+  amount numeric(12,2) not null check (amount > 0),
+  currency text not null default 'EUR',
+  payment_method public.payment_method,
+  frequency public.billing_frequency not null check (frequency <> 'one_time'),
+  start_date date not null,
+  end_date date,
+  auto_paid boolean not null default true,      -- direct debits are booked as paid, invoices as open
+  active boolean not null default true,
+  generated_until date,
+  created_at timestamptz not null default now()
+);
+
+create table public.transactions (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  kind public.tx_kind not null,
+  status public.tx_status not null default 'paid',
+  amount numeric(12,2) not null check (amount > 0),     -- gross, always positive; kind gives the sign
+  net_amount numeric(12,2),
+  vat_amount numeric(12,2),
+  vat_rate numeric(5,2),
+  currency text not null default 'EUR',
+  booking_date date not null default current_date,     -- invoice / transaction date
+  due_date date,
+  paid_at date,
+  counterparty text,
+  description text,
+  invoice_number text,
+  category_id uuid references public.categories(id) on delete set null,
+  account_id uuid references public.accounts(id) on delete set null,
+  to_account_id uuid references public.accounts(id) on delete set null,   -- transfers
+  payment_method public.payment_method,
+  recurring_id uuid references public.recurring_transactions(id) on delete set null,
+  contract_id uuid references public.contracts(id) on delete set null,
+  import_hash text,                                    -- CSV row fingerprint
+  source text not null default 'manual' check (source in ('manual','ocr','csv','recurring','inbox')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  search tsvector generated always as (to_tsvector('simple', coalesce(counterparty,'') || ' ' || coalesce(description,'') || ' ' || coalesce(invoice_number,''))) stored,
+  check (kind <> 'transfer' or to_account_id is not null),
+  check (status = 'paid' or kind <> 'transfer')
+);
+create index on public.transactions (workspace_id, booking_date desc);
+create index on public.transactions (workspace_id, status, due_date);
+create index on public.transactions using gin (search);
+-- duplicate prevention
+create unique index transactions_invoice_once on public.transactions (workspace_id, kind, lower(coalesce(counterparty,'')), lower(invoice_number)) where invoice_number is not null and invoice_number <> '';
+create unique index transactions_import_once on public.transactions (workspace_id, import_hash) where import_hash is not null;
+create unique index transactions_recurring_once on public.transactions (recurring_id, booking_date) where recurring_id is not null;
+create trigger transactions_touch before update on public.transactions for each row execute function touch_updated_at();
+
+create or replace function public.tx_paid_at() returns trigger language plpgsql as $$
+begin
+  if new.status = 'paid' and new.paid_at is null then new.paid_at = coalesce(new.booking_date, current_date); end if;
+  if new.status = 'open' then new.paid_at = null; end if;
+  return new;
+end $$;
+create trigger transactions_paid before insert or update of status on public.transactions for each row execute function tx_paid_at();
+
+create table public.budgets (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  category_id uuid references public.categories(id) on delete cascade,   -- null = whole workspace
+  amount numeric(12,2) not null check (amount > 0),
+  period text not null default 'monthly' check (period in ('monthly','yearly')),
+  created_at timestamptz not null default now(),
+  unique nulls not distinct (workspace_id, category_id, period)
+);
+
+-- ───────────────────────── cross-module links ─────────────────────────
+-- a document can be attached to any number of records; each row links to exactly one record
+create table public.document_links (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid not null references public.documents(id) on delete cascade,
+  task_id uuid references public.tasks(id) on delete cascade,
+  transaction_id uuid references public.transactions(id) on delete cascade,
+  contract_id uuid references public.contracts(id) on delete cascade,
+  event_id uuid references public.events(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  check (num_nonnulls(task_id, transaction_id, contract_id, event_id) = 1)
+);
+create unique index document_links_once on public.document_links (document_id, coalesce(task_id, transaction_id, contract_id, event_id));
+create index on public.document_links (task_id) where task_id is not null;
+create index on public.document_links (transaction_id) where transaction_id is not null;
+create index on public.document_links (contract_id) where contract_id is not null;
+create index on public.document_links (event_id) where event_id is not null;
+
+-- ───────────────────────── smart inbox ─────────────────────────
+create table public.inbox_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  workspace_id uuid references public.workspaces(id) on delete set null,
+  raw_text text,
+  document_id uuid references public.documents(id) on delete set null,
+  status text not null default 'new' check (status in ('new','processed','dismissed')),
+  suggestion jsonb,                 -- {record_type, workspace_id, category, title, amount, date, due_date, ...}
+  confidence numeric(3,2),
+  provider text,                    -- 'gemini' | 'rules'
+  created_record_type text,
+  created_record_id uuid,
+  created_at timestamptz not null default now(),
+  check (raw_text is not null or document_id is not null)
+);
+create index on public.inbox_items (user_id, status, created_at desc);
+
+-- ───────────────────────── notifications ─────────────────────────
+create table public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  workspace_id uuid references public.workspaces(id) on delete cascade,
+  kind text not null,               -- task_due, task_overdue, payment_due, payment_overdue, receivable_overdue, appointment, contract_deadline, digest
+  title text not null,
+  body text,
+  link text,
+  due_at timestamptz,
+  dedupe_key text not null,         -- one notification per (record, reason, date)
+  read_at timestamptz,
+  emailed_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (user_id, dedupe_key)
+);
+create index on public.notifications (user_id, read_at, created_at desc);
+
+-- ───────────────────────── RLS ─────────────────────────
+alter table public.profiles enable row level security;
+alter table public.workspaces enable row level security;
+alter table public.workspace_members enable row level security;
+alter table public.inbox_items enable row level security;
+alter table public.notifications enable row level security;
+
+create policy "own profile" on public.profiles for all using (id = auth.uid()) with check (id = auth.uid());
+
+create policy "members read workspace" on public.workspaces for select using (public.is_member(id));
+create policy "owner creates workspace" on public.workspaces for insert with check (owner_id = auth.uid());
+create policy "owner updates workspace" on public.workspaces for update using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy "owner deletes workspace" on public.workspaces for delete using (owner_id = auth.uid() and kind <> 'personal');
+
+create policy "members read membership" on public.workspace_members for select using (public.is_member(workspace_id));
+create policy "owner manages membership" on public.workspace_members for all
+  using (exists (select 1 from public.workspaces w where w.id = workspace_id and w.owner_id = auth.uid()))
+  with check (exists (select 1 from public.workspaces w where w.id = workspace_id and w.owner_id = auth.uid()));
+
+create policy "own inbox" on public.inbox_items for all using (user_id = auth.uid())
+  with check (user_id = auth.uid() and (workspace_id is null or public.can_write(workspace_id)));
+create policy "own notifications" on public.notifications for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- every workspace-scoped table: members read, owners/editors write
+do $$
+declare t text;
+begin
+  foreach t in array array['categories','accounts','projects','document_folders','documents','tasks','events','contracts','recurring_transactions','transactions','budgets']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('create policy "members read" on public.%I for select using (public.is_member(workspace_id))', t);
+    execute format('create policy "writers insert" on public.%I for insert with check (public.can_write(workspace_id))', t);
+    execute format('create policy "writers update" on public.%I for update using (public.can_write(workspace_id)) with check (public.can_write(workspace_id))', t);
+    execute format('create policy "writers delete" on public.%I for delete using (public.can_write(workspace_id))', t);
+  end loop;
+end $$;
+
+alter table public.document_links enable row level security;
+create policy "members read links" on public.document_links for select
+  using (exists (select 1 from public.documents d where d.id = document_id and public.is_member(d.workspace_id)));
+create policy "writers manage links" on public.document_links for all
+  using (exists (select 1 from public.documents d where d.id = document_id and public.can_write(d.workspace_id)))
+  with check (exists (select 1 from public.documents d where d.id = document_id and public.can_write(d.workspace_id)));
+
+-- cross-workspace guard: a record may only reference rows of its own workspace
+create or replace function public.same_workspace_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare ref record;
+begin
+  for ref in select * from jsonb_each_text(to_jsonb(new)) loop
+    if ref.value is null then continue; end if;
+    if ref.key = 'category_id' and not exists (select 1 from categories where id = ref.value::uuid and workspace_id = new.workspace_id) then raise exception 'category belongs to another workspace'; end if;
+    if ref.key in ('account_id','to_account_id') and not exists (select 1 from accounts where id = ref.value::uuid and workspace_id = new.workspace_id) then raise exception 'account belongs to another workspace'; end if;
+    if ref.key = 'project_id' and not exists (select 1 from projects where id = ref.value::uuid and workspace_id = new.workspace_id) then raise exception 'project belongs to another workspace'; end if;
+    if ref.key = 'contract_id' and not exists (select 1 from contracts where id = ref.value::uuid and workspace_id = new.workspace_id) then raise exception 'contract belongs to another workspace'; end if;
+    if ref.key = 'folder_id' and not exists (select 1 from document_folders where id = ref.value::uuid and workspace_id = new.workspace_id) then raise exception 'folder belongs to another workspace'; end if;
+  end loop;
+  return new;
+end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['tasks','events','contracts','recurring_transactions','transactions','budgets','documents']
+  loop
+    execute format('create trigger %I before insert or update on public.%I for each row execute function public.same_workspace_guard()', t || '_ws_guard', t);
+  end loop;
+end $$;
+
+-- ───────────────────────── storage ─────────────────────────
+-- Private bucket. Object path: <workspace_id>/<uuid>/<file name>. Files are served only through signed URLs.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('documents', 'documents', false, 26214400)
+on conflict (id) do nothing;
+
+create policy "members read files" on storage.objects for select
+  using (bucket_id = 'documents' and public.is_member(((storage.foldername(name))[1])::uuid));
+create policy "writers upload files" on storage.objects for insert
+  with check (bucket_id = 'documents' and public.can_write(((storage.foldername(name))[1])::uuid));
+create policy "writers delete files" on storage.objects for delete
+  using (bucket_id = 'documents' and public.can_write(((storage.foldername(name))[1])::uuid));
+
+-- ───────────────────────── global search ─────────────────────────
+create or replace function public.search_all(q text, ws uuid[] default null)
+returns table (kind text, id uuid, workspace_id uuid, title text, subtitle text, at timestamptz)
+language sql stable security invoker set search_path = public as $$
+  with query as (select websearch_to_tsquery('simple', q) as tsq, '%' || q || '%' as pat)
+  select * from (
+    select 'task'::text, t.id, t.workspace_id, t.title, t.status::text, t.due_at from tasks t, query
+      where (t.search @@ query.tsq or t.title ilike query.pat) and (ws is null or t.workspace_id = any(ws))
+    union all
+    select 'event', e.id, e.workspace_id, e.title, coalesce(e.location, e.kind::text), e.start_at from events e, query
+      where (e.search @@ query.tsq or e.title ilike query.pat) and (ws is null or e.workspace_id = any(ws))
+    union all
+    select 'contract', c.id, c.workspace_id, c.partner || ' — ' || c.title, c.status::text, c.start_date::timestamptz from contracts c, query
+      where (c.search @@ query.tsq or c.partner ilike query.pat or c.title ilike query.pat) and (ws is null or c.workspace_id = any(ws))
+    union all
+    select 'transaction', x.id, x.workspace_id, coalesce(x.counterparty, x.description, 'Transaction'), x.kind::text || ' · ' || x.amount::text || ' ' || x.currency, x.booking_date::timestamptz from transactions x, query
+      where (x.search @@ query.tsq or x.counterparty ilike query.pat or x.invoice_number ilike query.pat) and (ws is null or x.workspace_id = any(ws))
+    union all
+    select 'document', d.id, d.workspace_id, d.title, d.doc_type::text, d.created_at from documents d, query
+      where (d.search @@ query.tsq or d.title ilike query.pat) and (ws is null or d.workspace_id = any(ws))
+  ) r limit 40;
+$$;
+
+-- ───────────────────────── realtime ─────────────────────────
+alter publication supabase_realtime add table public.tasks, public.notifications, public.inbox_items, public.transactions, public.events;
