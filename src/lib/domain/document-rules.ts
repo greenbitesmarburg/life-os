@@ -13,7 +13,7 @@ export interface DocumentAnalysis {
   actions: string[];
   tags: string[];
   confidence: number;
-  provider: 'rules' | 'gemini';
+  provider: string;          // 'rules' or the AI provider id (gemini, groq, openrouter, ollama)
 }
 
 const TYPE_RULES: [DocumentType, RegExp][] = [

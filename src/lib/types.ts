@@ -25,6 +25,7 @@ export interface Profile {
   timezone: string;
   ai_consent: boolean;
   ai_consent_at: string | null;
+  ai_assistant_consent_at?: string | null;   // migration 006
   notification_prefs: NotificationPrefs;
   dashboard_widgets: string[];
 }

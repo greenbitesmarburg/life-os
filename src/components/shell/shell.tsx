@@ -16,6 +16,7 @@ import { CommandPalette } from './command-palette';
 import { NotificationBell } from './notification-bell';
 import { QuickAddProvider, QuickAddFab } from './quick-add';
 import { useNotificationSync } from './use-notification-sync';
+import { AssistantButton, AssistantProvider } from '@/components/assistant/assistant';
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = React.useState(false);
@@ -40,6 +41,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <QuickAddProvider>
+      <AssistantProvider>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-card focus:px-3 focus:py-2">Skip to content</a>
       <div className="flex min-h-dvh">
         <aside className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col border-r bg-sidebar transition-[width] duration-200 md:flex', collapsed ? 'w-[68px]' : 'w-64')}>
@@ -73,6 +75,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <kbd className="ml-auto hidden rounded border bg-muted px-1.5 text-[10px] font-medium md:inline">⌘K</kbd>
             </button>
             <div className="flex items-center gap-1 md:ml-auto">
+              <AssistantButton />
               <NotificationBell />
               <ThemeToggle />
               <UserMenu />
@@ -114,6 +117,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       <QuickAddFab />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      </AssistantProvider>
     </QuickAddProvider>
   );
 }

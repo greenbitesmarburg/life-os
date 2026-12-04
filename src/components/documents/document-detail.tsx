@@ -72,7 +72,7 @@ export function DocumentDetail({ id, onClose }: { id: string | null; onClose: ()
         language: a.language ?? doc.language, document_date: doc.document_date ?? a.document_date,
         doc_type: doc.doc_type === 'other' ? a.doc_type : doc.doc_type, tags: [...new Set([...doc.tags, ...a.tags])].slice(0, 12),
       });
-      if (r.warning) toast.warning(r.warning); else toast.success(a.provider === 'gemini' ? 'Analysed with AI' : 'Analysed with built-in rules');
+      if (r.warning) toast.warning(r.warning); else toast.success(a.provider && a.provider !== 'rules' ? 'Analysed with AI' : 'Analysed with built-in rules');
     } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   }
 

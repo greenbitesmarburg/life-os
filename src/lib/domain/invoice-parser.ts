@@ -22,7 +22,7 @@ export interface Extraction<T> {
   fieldConfidence: Partial<Record<keyof T, number>>;
   /** 0..1 overall */
   confidence: number;
-  provider: 'rules' | 'gemini';
+  provider: string;          // 'rules' or the AI provider id (gemini, groq, openrouter, ollama)
   warnings: string[];
 }
 

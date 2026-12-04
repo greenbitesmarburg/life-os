@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Command } from 'cmdk';
 import * as D from '@radix-ui/react-dialog';
 import useSWR from 'swr';
-import { CalendarDays, CheckSquare, FileText, Layers, Moon, ScrollText, Search, Sun, Wallet } from 'lucide-react';
+import { CalendarDays, CheckSquare, FileText, Layers, Moon, ScrollText, Search, Sparkles, Sun, Wallet } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { supabase } from '@/lib/supabase/client';
 import { ALL, useApp } from '@/lib/data';
@@ -12,6 +12,7 @@ import { fmtDate } from '@/lib/domain/dates';
 import { colorVar } from '@/lib/utils';
 import { NAV, SECONDARY } from './nav';
 import { useQuickAdd, type QuickKind } from './quick-add';
+import { useAssistant } from '@/components/assistant/assistant';
 
 const KIND_ICON: Record<string, React.ComponentType<{ className?: string }>> = { task: CheckSquare, event: CalendarDays, contract: ScrollText, transaction: Wallet, document: FileText };
 const KIND_LINK: Record<string, (id: string, at: string | null) => string> = {
@@ -28,6 +29,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const router = useRouter();
   const { workspaces, setSelected, workspace, scope } = useApp();
   const { open: quick } = useQuickAdd();
+  const assistant = useAssistant();
   const { setTheme, resolvedTheme } = useTheme();
   const [q, setQ] = React.useState('');
   const [debounced, setDebounced] = React.useState('');
@@ -81,6 +83,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                     ['New task', 'task'], ['New appointment', 'event'], ['New expense', 'expense'], ['New income', 'income'],
                     ['Scan invoice', 'scan'], ['New contract', 'contract'], ['Upload document', 'document'], ['Inbox note', 'note'],
                   ]).map(([label, kind]) => <Item key={kind} value={label} onSelect={() => run(() => quick(kind as QuickKind))}>{label}</Item>)}
+                </Command.Group>
+              )}
+              {assistant.enabled && (
+                <Command.Group heading="Assistant">
+                  {q.trim().length > 2 && <Item value={'ask:' + q} onSelect={() => run(() => assistant.open({ ask: q.trim() }))}><Sparkles className="size-4 text-lavender" /><span className="min-w-0 flex-1 truncate">Ask assistant: “{q.trim()}”</span><kbd className="text-[10px] text-muted-foreground">⌘J</kbd></Item>}
+                  {([['Morning briefing', 'daily'], ['Evening review', 'evening'], ['Weekly review', 'weekly'], ['Monthly summary', 'monthly']] as const).filter(([l]) => match(q, l) || match(q, 'briefing review summary')).map(([label, type]) => (
+                    <Item key={type} value={'brief:' + type} onSelect={() => run(() => assistant.open({ briefing: type }))}><Sparkles className="size-4 text-muted-foreground" />{label}</Item>
+                  ))}
                 </Command.Group>
               )}
               <Command.Group heading="Go to">

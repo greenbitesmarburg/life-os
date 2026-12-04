@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/misc';
 
-export interface AiStatus { configured: boolean; model: string | null; consent: boolean }
+export interface AiProviderInfo { id: string; label: string; model: string; configured: boolean; dailyLimit: number; external: boolean }
+export interface AiUsageRow { provider: string; feature: string; requests: number; failures: number; cached: number; input_tokens: number; output_tokens: number }
+export interface AiStatus { configured: boolean; model: string | null; consent: boolean; providers?: AiProviderInfo[]; userDailyLimit?: number; usageToday?: AiUsageRow[] }
 
 export function useAiStatus() {
   return useSWR<AiStatus>('ai-status', async () => {
@@ -45,9 +47,9 @@ export function AiConsentDialog({ open, onOpenChange, onGranted }: { open: boole
       <DialogContent title="Use the AI assistant?" description="Optional. Everything also works without AI using built-in rules.">
         <div className="space-y-3 text-sm">
           <p className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />Text recognition (OCR) always runs on your device. Your original files are never sent to the AI.</p>
-          <p className="flex gap-2"><Sparkles className="mt-0.5 size-4 shrink-0 text-lavender" />When you choose “Analyse with AI”, only the extracted <strong>text</strong> of that item is sent to Google Gemini ({status.data?.model ?? 'model not configured'}) to suggest fields, summaries, translations and to-dos.</p>
-          <p className="text-muted-foreground">Google’s free tier may use submitted content to improve its products. Don’t use the AI for documents you consider highly sensitive (health, ID). You can withdraw consent at any time in Settings → Privacy & AI.</p>
-          {!status.data?.configured && <p className="rounded-md bg-warning/10 px-3 py-2 text-warning">No GEMINI_API_KEY is configured on the server yet, so the AI won’t run until it is added.</p>}
+          <p className="flex gap-2"><Sparkles className="mt-0.5 size-4 shrink-0 text-lavender" />When you choose “Analyse with AI”, only the extracted <strong>text</strong> of that item is sent from the server to the configured AI provider — <strong>{status.data?.model ?? 'none configured yet'}</strong> — to suggest fields, summaries, translations and to-dos. If one provider is unavailable, the next one in this list is used.</p>
+          <p className="text-muted-foreground">Free tiers of cloud AI providers (e.g. Google, Groq, OpenRouter) may use submitted content to improve their products; a self-hosted Ollama server keeps it with you. Don’t use the AI for documents you consider highly sensitive (health, ID). You can withdraw consent at any time in Settings → Privacy & AI.</p>
+          {!status.data?.configured && <p className="rounded-md bg-warning/10 px-3 py-2 text-warning">No AI provider is configured on the server yet (e.g. GEMINI_API_KEY), so the AI won’t run until one is added.</p>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Not now</Button>
@@ -66,7 +68,7 @@ export function AiToggle({ value, onChange }: { value: boolean; onChange: (v: bo
   const available = status.data?.configured;
   return (
     <>
-      <label className={`flex items-center gap-2 text-sm ${available ? '' : 'opacity-60'}`} title={available ? undefined : 'Add GEMINI_API_KEY to enable'}>
+      <label className={`flex items-center gap-2 text-sm ${available ? '' : 'opacity-60'}`} title={available ? undefined : 'Add an AI provider key (e.g. GEMINI_API_KEY) to enable'}>
         <Switch
           checked={value && Boolean(available) && profile.ai_consent}
           disabled={!available}
@@ -78,5 +80,34 @@ export function AiToggle({ value, onChange }: { value: boolean; onChange: (v: bo
       </label>
       <AiConsentDialog open={consentOpen} onOpenChange={setConsentOpen} onGranted={() => onChange(true)} />
     </>
+  );
+}
+
+/** Settings → Privacy & AI: configured providers, their daily budgets and today's usage of this user. */
+export function AiUsagePanel({ status }: { status: AiStatus | undefined }) {
+  if (!status?.providers) return null;
+  const usage = status.usageToday ?? [];
+  const sum = (k: keyof AiUsageRow, provider?: string) => usage.filter((u) => !provider || u.provider === provider).reduce((s, u) => s + Number(u[k] ?? 0), 0);
+  const used = sum('requests');
+  const limit = status.userDailyLimit ?? 0;
+  return (
+    <div className="rounded-lg border">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+        <p className="font-medium">Today’s AI use</p>
+        <p className="text-xs text-muted-foreground tabular-nums">{used} of {limit} requests · {sum('cached')} from cache · {sum('failures')} failed (fell back)</p>
+      </div>
+      <ul className="divide-y text-xs">
+        {status.providers.map((p, i) => (
+          <li key={p.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <span className="w-4 text-muted-foreground">{i + 1}.</span>
+            <span className={p.configured ? 'font-medium' : 'text-muted-foreground'}>{p.label}</span>
+            <span className="text-muted-foreground">{p.model}</span>
+            {!p.external && <span className="rounded bg-muted px-1.5">stays on your server</span>}
+            <span className="ml-auto tabular-nums text-muted-foreground">{p.configured ? `${sum('requests', p.id)} today · app budget ${p.dailyLimit}/day` : 'not configured'}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="border-t px-3 py-2 text-[11px] text-muted-foreground">Free tiers are limited. When one provider’s quota or the daily budget runs out, the next configured one is used; when none is left, built-in rules take over. Repeated requests are answered from a private cache.</p>
+    </div>
   );
 }

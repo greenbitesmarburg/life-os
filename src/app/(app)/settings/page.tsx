@@ -15,7 +15,7 @@ import { Field, Input, Select } from '@/components/ui/form';
 import { Badge, Card, CardHeader, PageHeader } from '@/components/ui/misc';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { AiConsentDialog, useAiStatus } from '@/components/ai';
+import { AiConsentDialog, AiUsagePanel, useAiStatus } from '@/components/ai';
 import { NotificationPrefsForm } from '@/components/notification-prefs';
 import { WorkspaceSelect } from '@/components/forms/common';
 import { ActivityLog } from '@/components/activity-log';
@@ -318,13 +318,22 @@ function PrivacyTab() {
     }
   }
 
+  async function withdrawAssistant() {
+    const { error } = await supabase().from('profiles').update({ ai_assistant_consent_at: null }).eq('id', profile.id);
+    if (error) return toast.error(errorMessage(error));
+    await refreshProfile();
+    toast.success('The assistant will no longer send your records to AI');
+  }
+
   return (
     <div className="grid gap-4">
       <Card>
-        <CardHeader icon={<Sparkles />} title="AI assistant" subtitle={ai.data?.configured ? `Configured: ${ai.data.model}` : 'Not configured on this server (no GEMINI_API_KEY) — built-in rules are used.'} />
+        <CardHeader icon={<Sparkles />} title="AI assistant" subtitle={ai.data?.configured ? `Providers in order: ${ai.data.model}` : 'No AI provider configured on this server — built-in rules are used.'} />
         <div className="grid gap-3 px-4 pb-4 text-sm">
           <p>Status: {profile.ai_consent ? <Badge tone="success">consent given{profile.ai_consent_at ? ` ${new Date(profile.ai_consent_at).toLocaleDateString()}` : ''}</Badge> : <Badge>no consent — AI is never called</Badge>}</p>
-          <p className="text-muted-foreground">Only recognised text of items you explicitly analyse with AI is sent to Google Gemini. Original files never leave your storage. OCR runs on your device.</p>
+          <p className="text-muted-foreground">Only recognised text of items you explicitly analyse with AI is sent to the AI provider. Original files never leave your storage. OCR runs on your device.</p>
+          <p>Assistant answers from your records: {profile.ai_assistant_consent_at ? <><Badge tone="success">allowed {new Date(profile.ai_assistant_consent_at).toLocaleDateString()}</Badge> <Button variant="link" size="sm" className="h-auto p-0" onClick={withdrawAssistant}>Withdraw</Button></> : <Badge>not allowed — the assistant uses built-in rules</Badge>}</p>
+          <AiUsagePanel status={ai.data} />
           <div>{profile.ai_consent ? <Button variant="outline" size="sm" onClick={withdraw}>Withdraw consent</Button> : <Button size="sm" onClick={() => setConsentOpen(true)}><Sparkles />Enable AI assistant</Button>}</div>
         </div>
       </Card>

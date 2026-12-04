@@ -12,6 +12,8 @@ export const FEATURES = {
   goals: { since: '2026-12', label: 'Savings goals' },
   /** Settings → Activity: the audit log of changes. Needs migration 005. */
   activityLog: { since: '2026-12', label: 'Activity log' },
+  /** Assistant panel (⌘J): briefings, questions, voice, confirm-before-save commands. AI answers need migration 006. */
+  assistant: { since: '2026-12', label: 'Assistant' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

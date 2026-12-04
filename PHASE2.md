@@ -1,6 +1,6 @@
 # Life OS — Phase 2: Intelligent Automation
 
-Status: **increments 1–2 shipped** (financial intelligence; net worth, goals and activity log). Each later increment ships as one migration plus one
+Status: **increments 1–3 shipped** (financial intelligence; net worth, goals and activity log; AI layer and assistant). Each later increment ships as one migration plus one
 feature flag, without touching working MVP flows. This file is the change log for Phase 2.
 
 ## 1. MVP audit (4 Dec 2026)
@@ -19,7 +19,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | Finding | Impact | Plan |
 |---|---|---|
 | List views loaded at most 1000 rows per query (Supabase API limit) even when the code asked for 5000. | Users with more than 1000 transactions in 24 months saw truncated lists and totals. | **Fixed in increment 2:** `useRows({ paged: true })` pages through results (up to 50k) for finance, tasks and goal contributions. |
-| The AI layer is Gemini-only, with no caching, usage counter or rate limit. | Free-tier quota can run out silently. | Increment 3: provider-independent AI layer. |
+| The AI layer is Gemini-only, with no caching, usage counter or rate limit. | Free-tier quota can run out silently. | **Fixed in increment 3:** provider-independent layer with fallback, cache, limits and usage meter. |
 | No audit log of user and automation actions. | Required for automations and sensitive actions. | **Fixed in increment 2:** append-only `audit_log`, shown under Settings → Activity. |
 | No pgvector. | Semantic search and document Q&A not possible. | Increment 5 (Supabase supports `vector`). |
 | No external integrations (Google, Microsoft). | Mail and calendar sync not possible. | Increments 6–7. These need OAuth apps you create (see below). |
@@ -30,7 +30,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 |---|---|---|---|---|
 | **1** | **Financial intelligence**: 30/60/90-day cash-flow forecast, recurring and subscription detection, price-increase and overlap hints, spending anomalies, budget alerts, health score per workspace, German VAT overview, accountant CSV export | none | `financeInsights` | — |
 | **2** | **Net worth and goals**: assets, liabilities, net-worth history, debt payoff dates, savings goals, emergency fund, activity log, paged lists | `20261204000005_wealth_goals_audit` | `netWorth`, `goals`, `activityLog` | **run the SQL once** |
-| 3 | AI layer and assistant: provider-independent layer (Gemini, Groq or OpenRouter free tiers, optional Ollama) with caching, rate limits and usage meter; global command bar; create records from text or voice with confirmation; daily, weekly and monthly briefings in German and English | `006_ai_usage` | `assistant` | optional extra free API keys |
+| **3** | **AI layer and assistant**: provider-independent layer (Gemini, Groq or OpenRouter free tiers, optional Ollama) with caching, rate limits and usage meter; global command bar; create records from text or voice with confirmation; daily, weekly and monthly briefings in German and English | `20261205000006_ai_usage` | `assistant` | **run the SQL once**; optional extra free API keys |
 | 4 | Life and goal management: goals, milestones, habits, routines, contacts and birthdays, warranties and maintenance, time-blocking and focus sessions | `007_life` | `life` | run the SQL |
 | 5 | Document intelligence: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `008_vectors` | `docAI` | run the SQL |
 | 6 | Automations: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `009_automations` | `automations` | optional self-hosted n8n |
@@ -123,3 +123,34 @@ feature flag, without touching working MVP flows. This file is the change log fo
 - **Paged loading:** `useRows({ paged: true })` for finance transactions, tasks and goal deposits. `useAllPaid()` gives exact balances across the whole history.
 - **GDPR export** now includes the new tables, and skips them if migration 005 hasn't run.
 - **Missing migration:** the new screens show a "run this SQL file" notice instead of an error.
+
+## 6. Increment 3 — what changed
+
+**Database** (`supabase/migrations/20261205000006_ai_usage.sql`, also appended to `setup.sql`):
+
+- `ai_usage`: requests, failures, cache hits and tokens per user, day, provider and feature. Users read only their own rows; only the server writes, through `ai_track()` (service role only).
+- `ai_cache`: AI responses keyed by a SHA-256 hash that includes the user id, so entries are never shared. Not readable through the API. Expired rows are deleted by the daily cron.
+- `profiles.ai_assistant_consent_at`: a separate opt-in for the assistant, because it sends summaries of records rather than one document's text.
+
+**Tested** with PGlite: 30 checks pass for 001–006 and for `setup.sql` alone. New checks: counters add up, users can't read others' usage, can't call `ai_track`, can't write usage or read the cache, can set only their own consent, and usage and cache are removed with the account.
+
+**AI layer** (`src/lib/ai/`):
+
+- Providers behind one interface: Gemini, Groq, OpenRouter (free models) and self-hosted Ollama, ordered by `AI_PROVIDERS`.
+- Flow: cache → per-minute burst limit (12) → per-user daily limit → providers in order, skipping any over its daily budget → JSON parsing and zod validation → metering and caching. Invalid output or a quota error falls through to the next provider.
+- Pure orchestration in `layer.ts` with 5 unit tests; existing invoice, document, translation and inbox features now use it and report the provider that answered.
+- Settings → Privacy & AI shows today's usage, providers and budgets, and lets you withdraw assistant consent.
+
+**Assistant** (flag `assistant`, header ✨ button or ⌘J, also in the ⌘K palette):
+
+- Briefings computed in the browser from your records, in German or English, no AI needed:
+  - morning (today, overdue tasks and bills, payments in the next 7 days, contract deadlines, scheduling conflicts, money watch-outs such as a forecast below zero or budgets over their limit);
+  - evening (tomorrow, what you finished today);
+  - weekly (last 7 days done and spent versus the week before, what's still open, the next 7 days);
+  - monthly (last month's income, expenses, net and savings rate versus the month before, top categories, recurring costs, budgets, tasks).
+- Questions answered from your records without AI: overdue items, agenda for today, tomorrow, this or next week, spending or income by period, category or payee, open bills, balance, contract deadlines, overlapping appointments.
+- Other questions go to the AI only with both consents. The AI gets a compact, size-limited summary (no documents, notes or IBANs), must cite record ids, and ids not in your data are dropped. Low-confidence answers are flagged.
+- Typed or spoken commands ("Dentist Friday 10:00; paid 45 € at REWE") become editable cards; nothing is saved until you confirm each one.
+- Voice uses the browser's speech recognition, with a one-time notice that Chrome and Edge process audio on the vendor's servers.
+- `src/lib/domain/assistant.ts` with 14 tests.
+

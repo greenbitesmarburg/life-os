@@ -8,9 +8,9 @@ const TABLES = [
   'workspaces', 'workspace_members', 'categories', 'accounts', 'projects', 'tasks', 'events', 'contracts',
   'recurring_transactions', 'transactions', 'budgets', 'document_folders', 'documents', 'document_links', 'inbox_items', 'notifications',
   // Phase 2 (migration 005) — skipped if that migration hasn't been run yet
-  'balance_items', 'net_worth_snapshots', 'savings_goals', 'goal_contributions', 'audit_log',
+  'balance_items', 'net_worth_snapshots', 'savings_goals', 'goal_contributions', 'audit_log', 'ai_usage',
 ] as const;
-const OPTIONAL = new Set<string>(['balance_items', 'net_worth_snapshots', 'savings_goals', 'goal_contributions', 'audit_log']);
+const OPTIONAL = new Set<string>(['balance_items', 'net_worth_snapshots', 'savings_goals', 'goal_contributions', 'audit_log', 'ai_usage']);
 
 /**
  * GDPR data export (Art. 15/20): everything the signed-in user can read, as one JSON file.

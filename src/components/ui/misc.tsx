@@ -86,7 +86,7 @@ export function Confidence({ value, provider }: { value: number | null | undefin
   if (value == null) return null;
   const tone: BadgeTone = value >= 0.8 ? 'success' : value >= 0.55 ? 'warn' : 'danger';
   const text = value >= 0.8 ? 'High confidence' : value >= 0.55 ? 'Check carefully' : 'Low confidence';
-  return <Badge tone={tone} title={`${Math.round(value * 100)}% · ${provider === 'gemini' ? 'Gemini AI' : 'built-in rules'}`}>{text} · {Math.round(value * 100)}%{provider ? ` · ${provider === 'gemini' ? 'AI' : 'rules'}` : ''}</Badge>;
+  return <Badge tone={tone} title={`${Math.round(value * 100)}% · ${provider && provider !== 'rules' ? `AI (${provider})` : 'built-in rules'}`}>{text} · {Math.round(value * 100)}%{provider ? ` · ${provider !== 'rules' ? 'AI' : 'rules'}` : ''}</Badge>;
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {

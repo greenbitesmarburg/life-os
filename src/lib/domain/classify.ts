@@ -19,7 +19,7 @@ export interface InboxSuggestion {
   notes: string | null;
   actions: string[];         // human-readable follow-ups ("Pay by 12 Mar", "Cancel before ...")
   confidence: number;
-  provider: 'rules' | 'gemini';
+  provider: string;          // 'rules' or the AI provider id (gemini, groq, openrouter, ollama)
 }
 
 const KEYWORDS: Record<SuggestedRecord, RegExp> = {

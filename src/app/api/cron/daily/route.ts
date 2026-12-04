@@ -51,5 +51,7 @@ export async function GET(req: NextRequest) {
     if (data.users.length < 200) break;
     page++;
   }
-  return NextResponse.json({ ok: true, users: results.length, created: results.reduce((s, r) => s + r.created, 0), errors: results.filter((r) => r.error).length });
+  // expired AI responses (table from migration 006; ignored when it doesn't exist yet)
+  const purge = await db.from('ai_cache').delete({ count: 'exact' }).lt('expires_at', new Date().toISOString());
+  return NextResponse.json({ ok: true, aiCachePurged: purge.error ? 0 : purge.count ?? 0, users: results.length, created: results.reduce((s, r) => s + r.created, 0), errors: results.filter((r) => r.error).length });
 }

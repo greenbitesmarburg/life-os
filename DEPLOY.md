@@ -31,8 +31,11 @@ No Docker or local setup needed. About 15 minutes. Both services have free tiers
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key |
 | `NEXT_PUBLIC_SITE_URL` | your Vercel URL, e.g. `https://life-os.vercel.app`. If you don't know it yet, deploy first, then set it and **Redeploy**. |
 | `CRON_SECRET` | any long random string, e.g. a password-manager-generated 40 characters |
-| `GEMINI_API_KEY` | *optional*: free key from aistudio.google.com. Turns on the AI assistant. |
+| `GEMINI_API_KEY` | *optional*: free key from aistudio.google.com. Turns on AI features. |
 | `GEMINI_MODEL` | *optional*: `gemini-2.5-flash` |
+| `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_URL` | *optional*: more AI providers, used as fallbacks when one is unavailable or out of free quota. Order with `AI_PROVIDERS` (default `gemini,groq,openrouter,ollama`). |
+| `GEMINI_DAILY_LIMIT`, `GROQ_DAILY_LIMIT`, `OPENROUTER_DAILY_LIMIT`, `OLLAMA_DAILY_LIMIT` | *optional*: app-wide requests per day per provider (defaults 200 / 500 / 50 / 100000). |
+| `AI_USER_DAILY_LIMIT` | *optional*: AI requests per user per day (default 60). |
 | `N8N_WEBHOOK_URL` | *optional*: only if you want e-mail digests via n8n |
 
 4. Click **Deploy**. When it's done you get the live URL.
@@ -68,6 +71,7 @@ New features sometimes come with a database update: a new file in `supabase/migr
 | File | What it adds | Needed for |
 |---|---|---|
 | `20261204000005_wealth_goals_audit.sql` | assets and liabilities, net-worth history, savings goals and emergency fund, activity log | Finance → Wealth & goals, Settings → Activity |
+| `20261205000006_ai_usage.sql` | AI usage counter, AI response cache, separate consent for the assistant | AI answers in the assistant, Settings → Privacy & AI usage. Briefings and rule-based answers work without it. |
 
 Until you run it, those screens show "One database update needed" and the rest of the app keeps working. Run each file only once. A **new** project only needs `setup.sql`, which already contains every migration.
 
@@ -78,6 +82,7 @@ Phase 2 features can be hidden without code changes. In Vercel → Settings → 
 - `netWorth`
 - `goals`
 - `activityLog`
+- `assistant`
 
 ---
 
@@ -89,5 +94,6 @@ Phase 2 features can be hidden without code changes. In Vercel → Settings → 
 | Confirmation link opens `localhost` | Set the Site URL and Redirect URL in step 3, and `NEXT_PUBLIC_SITE_URL` in Vercel. |
 | "Profile could not be loaded" after sign-up | `setup.sql` didn't run completely. Run it on a fresh project. |
 | Account deletion fails | `SUPABASE_SERVICE_ROLE_KEY` is missing in Vercel. |
-| AI toggle says "not configured" | Add `GEMINI_API_KEY` and redeploy. Optional; everything else works without it. |
+| AI toggle says "not configured" | Add `GEMINI_API_KEY` (or another provider key) and redeploy. Optional; everything else works without it. |
+| "Run database migration 006 first" in the assistant | Run `20261205000006_ai_usage.sql` in the SQL Editor (section 6). |
 | Not receiving e-mails | Supabase's free mailer is rate-limited. Wait a few minutes or set up SMTP. |

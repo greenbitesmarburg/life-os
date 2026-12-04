@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { supabaseServer } from '@/lib/supabase/server';
-import { AiError, aiConfigured, aiModel, DocumentSchema, geminiJson, InboxSchema, InvoiceSchema, TranslationSchema } from '@/lib/ai/gemini';
+import { AiError, aiConfigured, aiJson, aiProviderNames, aiSummary, userDailyLimit } from '@/lib/ai';
+import { DocumentSchema, InboxSchema, InvoiceSchema, TranslationSchema } from '@/lib/ai/schemas';
 import { parseInvoiceText } from '@/lib/domain/invoice-parser';
 import { analyzeDocumentRules } from '@/lib/domain/document-rules';
 import { classifyText } from '@/lib/domain/classify';
@@ -22,8 +23,14 @@ export async function GET() {
   const db = await supabaseServer();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
-  const { data: profile } = await db.from('profiles').select('ai_consent').eq('id', user.id).single();
-  return NextResponse.json({ configured: aiConfigured(), model: aiConfigured() ? aiModel() : null, consent: Boolean(profile?.ai_consent) });
+  const [{ data: profile }, { data: usage }] = await Promise.all([
+    db.from('profiles').select('ai_consent').eq('id', user.id).single(),
+    db.from('ai_usage').select('provider, feature, requests, failures, cached, input_tokens, output_tokens').eq('day', new Date().toISOString().slice(0, 10)),
+  ]);
+  return NextResponse.json({
+    configured: aiConfigured(), model: aiConfigured() ? aiProviderNames() : null, consent: Boolean(profile?.ai_consent),
+    providers: aiSummary(), userDailyLimit: userDailyLimit(), usageToday: usage ?? [],
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -40,7 +47,7 @@ export async function POST(req: NextRequest) {
   const today = iso(new Date());
   let warning: string | null = null;
   if (useAi && !consent) warning = 'AI consent is off (Settings → Privacy & AI). Built-in rules were used.';
-  else if (useAi && !aiConfigured()) warning = 'No Gemini API key is configured. Built-in rules were used.';
+  else if (useAi && !aiConfigured()) warning = 'No AI provider is configured on the server. Built-in rules were used.';
 
   const fallback = async () => {
     switch (mode) {
@@ -55,20 +62,20 @@ export async function POST(req: NextRequest) {
   };
 
   if (!canUseAi) {
-    if (mode === 'translate') return NextResponse.json({ result: null, provider: 'none', warning: warning ?? 'Translation needs the AI assistant (Gemini key + your consent in Settings).' });
+    if (mode === 'translate') return NextResponse.json({ result: null, provider: 'none', warning: warning ?? 'Translation needs the AI assistant (an AI provider key + your consent in Settings).' });
     return NextResponse.json({ result: await fallback(), provider: 'rules', warning });
   }
 
   const clipped = text.slice(0, 30000);
   try {
     if (mode === 'invoice') {
-      const r = await geminiJson(
+      const { data: r, provider } = await aiJson(user.id, 'invoice',
         `You extract data from invoices and receipts (German or English). Today is ${today}.
 Return JSON with keys: supplier, invoice_number, invoice_date (YYYY-MM-DD), due_date (YYYY-MM-DD; if only "payable within N days" is given, compute it from invoice_date), net_amount, vat_amount, vat_rate (percent number), gross_amount, currency (ISO code), iban, field_confidence (object: field name → 0..1), confidence (0..1 overall).
 Amounts are numbers with a dot as decimal separator. Use null for anything not present — never guess.
 OCR TEXT:
 """${clipped}"""`,
-        InvoiceSchema,
+        InvoiceSchema, { cacheTtlSeconds: 7 * 86400 },
       );
       const { field_confidence, confidence, ...fields } = r;
       // cross-check the AI against arithmetic; disagreement lowers confidence
@@ -76,10 +83,10 @@ OCR TEXT:
       if (fields.net_amount != null && fields.vat_amount != null && fields.gross_amount != null && Math.abs(fields.net_amount + fields.vat_amount - fields.gross_amount) > 0.05) {
         warnings.push('Net + VAT does not add up to the total — please check the amounts.');
       }
-      return NextResponse.json({ result: { fields, fieldConfidence: field_confidence, confidence: warnings.length ? Math.min(confidence, 0.5) : confidence, provider: 'gemini', warnings }, provider: 'gemini' });
+      return NextResponse.json({ result: { fields, fieldConfidence: field_confidence, confidence: warnings.length ? Math.min(confidence, 0.5) : confidence, provider, warnings }, provider });
     }
     if (mode === 'document') {
-      const r = await geminiJson(
+      const { data: r, provider } = await aiJson(user.id, 'document',
         `You help a person in Germany manage their paperwork. Analyse this document (German or English). Today is ${today}.
 Return JSON: doc_type (invoice|receipt|contract|letter|insurance|tax|id|medical|personal|other), title (short, max 8 words, in English), language (de|en|other), document_date (YYYY-MM-DD or null),
 summary (3-5 plain English sentences: who sent it, what it is about, what the reader must do),
@@ -88,19 +95,19 @@ actions (array of short imperative to-dos), tags (max 5 lowercase words), confid
 Only include deadlines and payments explicitly stated in the text.
 DOCUMENT TEXT:
 """${clipped}"""`,
-        DocumentSchema,
+        DocumentSchema, { cacheTtlSeconds: 7 * 86400 },
       );
-      return NextResponse.json({ result: { ...r, provider: 'gemini' }, provider: 'gemini' });
+      return NextResponse.json({ result: { ...r, provider }, provider });
     }
     if (mode === 'translate') {
       const to = target === 'de' ? 'German' : 'English';
-      const r = await geminiJson(`Translate the following document into ${to}. Keep the layout (line breaks), names, numbers and dates unchanged. Return JSON {"translation": string, "source_language": string}.
+      const { data: r, provider } = await aiJson(user.id, 'translate', `Translate the following document into ${to}. Keep the layout (line breaks), names, numbers and dates unchanged. Return JSON {"translation": string, "source_language": string}.
 TEXT:
-"""${clipped}"""`, TranslationSchema, { timeoutMs: 60000 });
-      return NextResponse.json({ result: r, provider: 'gemini' });
+"""${clipped}"""`, TranslationSchema, { timeoutMs: 60000, cacheTtlSeconds: 30 * 86400, maxTokens: 8192 });
+      return NextResponse.json({ result: r, provider });
     }
     const [ws, cats] = await Promise.all([db.from('workspaces').select('id, name, kind').eq('archived', false), db.from('categories').select('name, scope, workspace_id')]);
-    const r = await geminiJson(
+    const { data: r, provider } = await aiJson(user.id, 'inbox',
       `You turn a quick note into one structured record for a personal & business organiser. Today is ${today} (${new Date().toLocaleDateString('en-GB', { weekday: 'long' })}).
 Workspaces (id: name): ${(ws.data ?? []).map((w) => `${w.id}: ${w.name} (${w.kind})`).join('; ')}.
 Default workspace id: ${parsed.data.workspaceId ?? 'none'}.
@@ -111,7 +118,7 @@ NOTE:
       InboxSchema,
     );
     const valid = (ws.data ?? []).some((w) => w.id === r.workspace_id);
-    return NextResponse.json({ result: { ...r, workspace_id: valid ? r.workspace_id : parsed.data.workspaceId ?? null, provider: 'gemini' }, provider: 'gemini' });
+    return NextResponse.json({ result: { ...r, workspace_id: valid ? r.workspace_id : parsed.data.workspaceId ?? null, provider }, provider });
   } catch (e) {
     const msg = e instanceof AiError ? e.message : 'AI request failed';
     if (mode === 'translate') return NextResponse.json({ result: null, provider: 'none', warning: msg });
