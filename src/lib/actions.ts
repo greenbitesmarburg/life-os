@@ -45,7 +45,7 @@ export function safeFileName(name: string): string {
 export interface UploadResult { id: string; storage_path: string; duplicate: boolean }
 
 /** Upload an original file to the private bucket and create its document row. Originals are never modified. */
-export async function uploadDocument(file: File, workspaceId: string, meta: { title?: string; doc_type?: string; folder_id?: string | null; tags?: string[]; ocr_text?: string | null; ocr_engine?: string | null } = {}): Promise<UploadResult> {
+export async function uploadDocument(file: File, workspaceId: string, meta: { title?: string; doc_type?: string; folder_id?: string | null; tags?: string[]; ocr_text?: string | null; ocr_engine?: string | null; replaces_id?: string | null; version?: number } = {}): Promise<UploadResult> {
   const db = supabase();
   const hash = await sha256(file);
   const existing = await db.from('documents').select('id, storage_path').eq('workspace_id', workspaceId).eq('sha256', hash).maybeSingle();
@@ -59,6 +59,7 @@ export async function uploadDocument(file: File, workspaceId: string, meta: { ti
       workspace_id: workspaceId, folder_id: meta.folder_id ?? null, title: meta.title || file.name.replace(/\.[^.]+$/, ''), doc_type: meta.doc_type ?? 'other',
       storage_path: path, file_name: file.name, mime_type: file.type || 'application/octet-stream', size_bytes: file.size, sha256: hash,
       tags: meta.tags ?? [], ocr_text: meta.ocr_text ?? null, ocr_engine: meta.ocr_engine ?? null,
+      ...(meta.replaces_id ? { replaces_id: meta.replaces_id, version: meta.version ?? 2 } : {}),   // versions need migration 008
     })
     .select('id, storage_path')
     .single();

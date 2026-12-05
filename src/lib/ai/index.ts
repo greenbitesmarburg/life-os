@@ -50,7 +50,8 @@ function store(userId: string, feature: string): LayerStore {
     },
     async userRequestsToday() {
       if (!admin) return 0;
-      const { data } = await admin.from('ai_usage').select('requests').eq('user_id', userId).eq('day', today);
+      // embedding requests (smart search) have their own budget, see ./embed.ts
+      const { data } = await admin.from('ai_usage').select('requests').eq('user_id', userId).eq('day', today).not('feature', 'like', 'embed%');
       return (data ?? []).reduce((s, r) => s + r.requests, 0);
     },
     async providerRequestsToday(id: ProviderId) {

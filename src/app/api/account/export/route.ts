@@ -33,11 +33,15 @@ export async function GET() {
   const { data: profile } = await db.from('profiles').select('*').eq('id', user.id).single();
   out.profile = profile;
 
+  // documents: everything except the search index; versions and explanations exist after migration 008
+  const DOC_COLS = 'id, workspace_id, folder_id, title, doc_type, storage_path, file_name, mime_type, size_bytes, sha256, tags, document_date, ocr_text, ocr_engine, language, summary, translation, extracted, ai_confidence, ai_provider, created_at, updated_at';
+  const docV8 = !(await db.from('documents').select('replaces_id').limit(1)).error;
+
   tables: for (const t of TABLES) {
     const rows: unknown[] = [];
     // page through in chunks of 1000 (PostgREST default max)
     for (let from = 0; ; from += 1000) {
-      const sel = t === 'documents' ? 'id, workspace_id, folder_id, title, doc_type, storage_path, file_name, mime_type, size_bytes, sha256, tags, document_date, ocr_text, ocr_engine, language, summary, translation, extracted, ai_confidence, ai_provider, created_at, updated_at' : '*';
+      const sel = t === 'documents' ? (docV8 ? `${DOC_COLS}, replaces_id, superseded_by, version, explanation` : DOC_COLS) : '*';
       const { data, error } = await db.from(t).select(sel).order(ORDER[t] ?? 'id').range(from, from + 999);
       if (error && OPTIONAL.has(t) && /does not exist|could not find the table/i.test(error.message)) continue tables;
       if (error) return NextResponse.json({ error: `${t}: ${error.message}` }, { status: 500 });

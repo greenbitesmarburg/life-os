@@ -26,6 +26,7 @@ export interface Profile {
   ai_consent: boolean;
   ai_consent_at: string | null;
   ai_assistant_consent_at?: string | null;   // migration 006
+  ai_search_consent_at?: string | null;      // migration 008
   notification_prefs: NotificationPrefs;
   dashboard_widgets: string[];
 }
@@ -228,6 +229,11 @@ export interface DocumentRow {
   ai_confidence: number | null;
   ai_provider: string | null;
   created_at: string;
+  // migration 008
+  replaces_id?: UUID | null;
+  superseded_by?: UUID | null;
+  version?: number;
+  explanation?: import('./domain/doc-intel').Explanation | null;
 }
 
 export interface DocumentFolder { id: UUID; workspace_id: UUID; name: string; parent_id: UUID | null }

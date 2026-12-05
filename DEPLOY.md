@@ -73,6 +73,7 @@ New features sometimes come with a database update: a new file in `supabase/migr
 | `20261204000005_wealth_goals_audit.sql` | assets and liabilities, net-worth history, savings goals and emergency fund, activity log | Finance → Wealth & goals, Settings → Activity |
 | `20261205000006_ai_usage.sql` | AI usage counter, AI response cache, separate consent for the assistant | AI answers in the assistant, Settings → Privacy & AI usage. Briefings and rule-based answers work without it. |
 | `20261206000007_life.sql` | habits & routines, life goals & milestones, people & birthdays, warranties & maintenance, focus sessions, time blocks | the **Life** page, birthday/warranty/maintenance reminders |
+| `20261207000008_doc_intelligence.sql` | search inside document text, the `vector` extension for smart search (enabled automatically), document versions, plain-language explanations | Documents → search results inside documents, **Ask**, **Read text**, versions & comparison, "In plain words"; Settings → smart search |
 
 Until you run it, those screens show "One database update needed" and the rest of the app keeps working. Run each file only once. A **new** project only needs `setup.sql`, which already contains every migration.
 
@@ -85,6 +86,7 @@ Phase 2 features can be hidden without code changes. In Vercel → Settings → 
 - `activityLog`
 - `assistant`
 - `life`
+- `docAI`
 
 ---
 

@@ -32,7 +32,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | **2** | **Net worth and goals**: assets, liabilities, net-worth history, debt payoff dates, savings goals, emergency fund, activity log, paged lists | `20261204000005_wealth_goals_audit` | `netWorth`, `goals`, `activityLog` | **run the SQL once** |
 | **3** | **AI layer and assistant**: provider-independent layer (Gemini, Groq or OpenRouter free tiers, optional Ollama) with caching, rate limits and usage meter; global command bar; create records from text or voice with confirmation; daily, weekly and monthly briefings in German and English | `20261205000006_ai_usage` | `assistant` | **run the SQL once**; optional extra free API keys |
 | **4** | **Life and goal management**: goals, milestones, habits, routines, contacts and birthdays, warranties and maintenance, time-blocking and focus sessions | `20261206000007_life` | `life` | **run the SQL once** |
-| 5 | Document intelligence: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `008_vectors` | `docAI` | run the SQL |
+| **5** | **Document intelligence**: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `20261207000008_doc_intelligence` | `docAI` | **run the SQL once**; smart search uses the existing Gemini key or Ollama |
 | 6 | Automations: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `009_automations` | `automations` | optional self-hosted n8n |
 | 7 | Integrations: Gmail and Google Calendar (two-way), Outlook via Microsoft Graph, attachment import, conflict detection and slot suggestions | `010_integrations` | `integrations` | Google Cloud OAuth client and Microsoft Entra app registration |
 | 8 | Business: CRM (contacts, customers, suppliers), sales pipeline, KPIs and targets, consolidated reports, granular roles | `011_business` | `business` | run the SQL |
@@ -205,3 +205,39 @@ feature flag, without touching working MVP flows. This file is the change log fo
   - Life data is **not** added to the AI context, so the existing assistant consent still covers exactly what it describes.
 - **GDPR export** includes the new tables. Also fixed: the export ordered `ai_usage` by a non-existent `id` column, which would have broken the whole export once migration 006 was run.
 
+
+## 8. Increment 5 — what changed
+
+**Database** (`supabase/migrations/20261207000008_doc_intelligence.sql`, also appended to `setup.sql`):
+
+- Enables `vector` (pgvector) in the `extensions` schema.
+- `document_chunks`: the recognised text of each document, split into passages of about 1,200 characters on paragraph boundaries with a little overlap. A trigger rebuilds them whenever the text, title or workspace changes, and the migration fills them for existing documents. Each passage has a keyword index and an optional 768-dimension vector with the name of the model that made it.
+- Users can read passages of their workspaces and fill in only the vector columns where they can edit; they can't create passages or change their text.
+- `match_document_chunks(...)`: one search function that runs as the caller, so row-level security applies. It ranks by keywords (strict, or "any word, word starts" for questions) and, when a query vector is given, by meaning, and merges both with reciprocal rank fusion. Vectors from different models are never compared.
+- `documents`: `replaces_id`, `superseded_by` (set automatically), `version` and `explanation`. A guard keeps versions inside one workspace.
+- `profiles.ai_search_consent_at`: a separate opt-in for smart search, because it sends the text of all documents rather than one at a time.
+
+**Tested** with PGlite: 77 checks pass for 001–008 and for `setup.sql` alone. New checks: automatic passages on insert and on text change, keyword and question search, isolation between users, users can't insert or edit passages but can set vectors, search by meaning and model separation, versions across workspaces refused, `superseded_by` set and cleared, passages deleted with their document, consent column writable. (PGlite's WebAssembly build crashes in HNSW index scans, so the tests drop that index; real Postgres is unaffected.)
+
+**App:**
+
+- `src/lib/domain/doc-intel.ts` (15 tests): search words and stop-words, question detection, excerpts and highlighting, line diff, key contract facts (monthly or yearly price, notice period, minimum term, automatic renewal, dates) and their comparison, and plain-language explanations from rules in German or English.
+- `src/lib/ai/embed.ts`: embeddings from Gemini (`gemini-embedding-001`, 768 dimensions) or Ollama (`nomic-embed-text`). They have their own per-user daily budget and are metered separately, so they don't use up the chat limits.
+- APIs:
+  - `/api/documents/search`: hybrid search, which falls back to keywords if the embedding call fails.
+  - `/api/documents/ask`: always returns the relevant passages. With AI on, it also returns a short answer that may cite only those passages; cited ids are checked on the server.
+  - `/api/documents/embed`: builds missing vectors in batches, with a status endpoint.
+  - `/api/ai`: new modes `explain` and `compare`, which fall back to the rules when AI is off or fails.
+- **Documents** page (flag `docAI`, shown once the migration has run):
+  - "Found inside documents" under the list, with highlighted excerpts;
+  - **Ask** your documents;
+  - **Read text**: batch OCR on the device for all PDFs and images without text;
+  - older versions hidden by default, with a toggle to show them.
+- **Document detail:**
+  - "In plain words" explanation in English or German, with task buttons for the actions it lists;
+  - versions list and "Upload new version", which reads the text and copies the title, type, folder and tags;
+  - "What changed": key facts side by side, an optional AI summary with better/worse marks, and the changed lines;
+  - compare with any other document;
+  - **Ask** this document.
+- **Settings → Privacy & AI:** turn smart search on or off. Turning it on explains what is sent and starts indexing; turning it off deletes the vectors. New and changed documents are indexed in the background while the Documents page is open.
+- **GDPR export** includes versions and explanations. Passages and vectors are left out, because they are derived from the document text that is already exported.

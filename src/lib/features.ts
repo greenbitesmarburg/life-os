@@ -16,6 +16,8 @@ export const FEATURES = {
   assistant: { since: '2026-12', label: 'Assistant' },
   /** Life: habits & routines, life goals & milestones, people & birthdays, warranties & maintenance, focus & time blocks. Needs migration 007. */
   life: { since: '2026-12', label: 'Life' },
+  /** Documents: search inside all documents, ask your documents, plain-language explanations, versions & comparison, batch OCR. Needs migration 008. */
+  docAI: { since: '2026-12', label: 'Document intelligence' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

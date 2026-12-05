@@ -19,6 +19,7 @@ import { AiConsentDialog, AiUsagePanel, useAiStatus } from '@/components/ai';
 import { NotificationPrefsForm } from '@/components/notification-prefs';
 import { WorkspaceSelect } from '@/components/forms/common';
 import { ActivityLog } from '@/components/activity-log';
+import { SmartSearchCard } from '@/components/documents/doc-intel';
 import { isEnabled } from '@/lib/features';
 
 const ACTIVITY = isEnabled('activityLog');
@@ -333,6 +334,7 @@ function PrivacyTab() {
           <p>Status: {profile.ai_consent ? <Badge tone="success">consent given{profile.ai_consent_at ? ` ${new Date(profile.ai_consent_at).toLocaleDateString()}` : ''}</Badge> : <Badge>no consent — AI is never called</Badge>}</p>
           <p className="text-muted-foreground">Only recognised text of items you explicitly analyse with AI is sent to the AI provider. Original files never leave your storage. OCR runs on your device.</p>
           <p>Assistant answers from your records: {profile.ai_assistant_consent_at ? <><Badge tone="success">allowed {new Date(profile.ai_assistant_consent_at).toLocaleDateString()}</Badge> <Button variant="link" size="sm" className="h-auto p-0" onClick={withdrawAssistant}>Withdraw</Button></> : <Badge>not allowed — the assistant uses built-in rules</Badge>}</p>
+          <SmartSearchCard />
           <AiUsagePanel status={ai.data} />
           <div>{profile.ai_consent ? <Button variant="outline" size="sm" onClick={withdraw}>Withdraw consent</Button> : <Button size="sm" onClick={() => setConsentOpen(true)}><Sparkles />Enable AI assistant</Button>}</div>
         </div>

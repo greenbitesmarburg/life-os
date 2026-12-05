@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { supabaseServer } from '@/lib/supabase/server';
 import { AiError, aiConfigured, aiJson, aiProviderNames, aiSummary, userDailyLimit } from '@/lib/ai';
-import { DocumentSchema, InboxSchema, InvoiceSchema, TranslationSchema } from '@/lib/ai/schemas';
+import { CompareSchema, DocumentSchema, ExplanationSchema, InboxSchema, InvoiceSchema, TranslationSchema } from '@/lib/ai/schemas';
+import { compareFacts, explainRules, keyFacts } from '@/lib/domain/doc-intel';
 import { parseInvoiceText } from '@/lib/domain/invoice-parser';
 import { analyzeDocumentRules } from '@/lib/domain/document-rules';
 import { classifyText } from '@/lib/domain/classify';
@@ -11,8 +12,12 @@ import { iso } from '@/lib/domain/dates';
 export const runtime = 'nodejs';
 
 const Body = z.object({
-  mode: z.enum(['invoice', 'document', 'translate', 'inbox']),
+  mode: z.enum(['invoice', 'document', 'translate', 'inbox', 'explain', 'compare']),
   text: z.string().min(1).max(60000),
+  /** compare: the newer version's text (`text` is the older one) */
+  textB: z.string().min(1).max(60000).optional(),
+  /** explain / compare: language of the answer */
+  lang: z.enum(['en', 'de']).default('en'),
   /** the client confirms the user agreed to send this content to the external AI */
   useAi: z.boolean().default(false),
   target: z.enum(['en', 'de']).optional(),
@@ -39,7 +44,8 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
-  const { mode, text, useAi, target } = parsed.data;
+  const { mode, text, textB, useAi, target, lang } = parsed.data;
+  if (mode === 'compare' && !textB) return NextResponse.json({ error: 'Two texts are needed to compare' }, { status: 400 });
 
   const { data: profile } = await db.from('profiles').select('ai_consent').eq('id', user.id).single();
   const consent = Boolean(profile?.ai_consent);
@@ -54,6 +60,8 @@ export async function POST(req: NextRequest) {
       case 'invoice': return parseInvoiceText(text);
       case 'document': return analyzeDocumentRules(text);
       case 'translate': return null;
+      case 'explain': return explainRules(text, lang);
+      case 'compare': return { summary: null, changes: compareFacts(keyFacts(text), keyFacts(textB!)).filter((c) => c.changed).map((c) => ({ topic: c.label, before: c.before, after: c.after, impact: 'unclear' as const })) };
       case 'inbox': {
         const [ws, cats] = await Promise.all([db.from('workspaces').select('id, name').eq('archived', false), db.from('categories').select('name, scope, workspace_id')]);
         return classifyText(text, { workspaces: ws.data ?? [], currentWorkspaceId: parsed.data.workspaceId ?? null, categories: cats.data ?? [] });
@@ -97,6 +105,31 @@ DOCUMENT TEXT:
 """${clipped}"""`,
         DocumentSchema, { cacheTtlSeconds: 7 * 86400 },
       );
+      return NextResponse.json({ result: { ...r, provider }, provider });
+    }
+    if (mode === 'explain') {
+      const language = lang === 'de' ? 'German (simple words, informal "du")' : 'simple English';
+      const { data: r, provider } = await aiJson(user.id, 'explain',
+        `Explain this letter or contract to a person in Germany in ${language}, as a helpful friend would — no legal jargon. Today is ${today}.
+Return JSON: headline (one sentence: who sent it and what it is about), points (max 6 short sentences: what it says and means for the reader, including amounts, terms and notice periods exactly as written),
+actions (what the reader must do: {text, due: YYYY-MM-DD or null}; only things the document asks for), watch_out (max 3 risks or things to check, e.g. automatic renewals, objection deadlines, fees).
+Use only what the document says; don't invent facts. This is not legal advice.
+DOCUMENT TEXT:
+"""${clipped}"""`,
+        ExplanationSchema, { cacheTtlSeconds: 30 * 86400, maxTokens: 1500, timeoutMs: 40000 });
+      return NextResponse.json({ result: { ...r, lang, provider, created_at: new Date().toISOString() }, provider });
+    }
+    if (mode === 'compare') {
+      const language = lang === 'de' ? 'German (simple words)' : 'simple English';
+      const { data: r, provider } = await aiJson(user.id, 'compare',
+        `Compare two versions of a document (OLD and NEW, e.g. a contract before and after a change) for a person in Germany. Answer in ${language}.
+Return JSON: summary (2-4 sentences: what changed and what it means for the reader), changes (array of {topic, before, after, impact: better|worse|neutral|unclear} — only real changes in terms, prices, periods, dates, parties or obligations; ignore formatting).
+Use only what the texts say.
+OLD:
+"""${text.slice(0, 15000)}"""
+NEW:
+"""${textB!.slice(0, 15000)}"""`,
+        CompareSchema, { cacheTtlSeconds: 30 * 86400, maxTokens: 1500, timeoutMs: 40000 });
       return NextResponse.json({ result: { ...r, provider }, provider });
     }
     if (mode === 'translate') {

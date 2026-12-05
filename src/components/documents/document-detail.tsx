@@ -3,7 +3,8 @@ import * as React from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { CalendarPlus, Download, FileSearch, Languages, ListPlus, Loader2, Receipt, ScrollText, Sparkles, Trash2, Wallet } from 'lucide-react';
+import { CalendarPlus, Download, FileSearch, Languages, ListPlus, Loader2, MessageCircleQuestion, Receipt, ScrollText, Sparkles, Trash2, Wallet } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { useApp, useInvalidate, useRows } from '@/lib/data';
 import { signedUrl } from '@/lib/actions';
@@ -22,10 +23,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AiToggle, analyze } from '@/components/ai';
 import { useQuickAdd } from '@/components/shell/quick-add';
 import { DOC_TYPES } from './upload-dialog';
+import { AskDocumentsDialog, ExplainSection, VersionsSection, useDocAiReady } from './doc-intel';
 
 export function DocumentDetail({ id, onClose }: { id: string | null; onClose: () => void }) {
   const invalidate = useInvalidate();
   const quick = useQuickAdd();
+  const router = useRouter();
+  const docAi = useDocAiReady();
+  const [askOpen, setAskOpen] = React.useState(false);
   const { data: doc, mutate } = useSWR(id ? ['document', id] : null, async () => {
     const { data, error } = await supabase().from('documents').select('*').eq('id', id!).single();
     if (error) throw error;
@@ -126,6 +131,7 @@ export function DocumentDetail({ id, onClose }: { id: string | null; onClose: ()
             <div className="flex flex-wrap gap-2">
               {url && <Button size="sm" variant="outline" asChild><a href={url} target="_blank" rel="noopener noreferrer"><FileSearch />Open original</a></Button>}
               <Button size="sm" variant="outline" onClick={async () => { try { window.location.href = await signedUrl(doc.storage_path, true); } catch (e) { toast.error(errorMessage(e)); } }}><Download />Download</Button>
+              {docAi && doc.ocr_text && <Button size="sm" variant="outline" onClick={() => setAskOpen(true)}><MessageCircleQuestion />Ask</Button>}
               <Button size="sm" variant="ghost" className="ml-auto text-destructive" onClick={remove}><Trash2 />Delete</Button>
             </div>
 
@@ -153,6 +159,7 @@ export function DocumentDetail({ id, onClose }: { id: string | null; onClose: ()
                     <Button size="sm" variant="outline" onClick={() => quick.openTask({ workspace_id: doc.workspace_id, title: `Follow up: ${doc.title}`, notes: a?.summary ?? null })}><ListPlus />Task</Button>
                   </div>
                 </section>
+                {docAi && <VersionsSection doc={doc} onChanged={refresh} />}
                 <section>
                   <h3 className="mb-2 text-sm font-medium">Linked to</h3>
                   {!links?.length ? <p className="text-sm text-muted-foreground">Not linked yet. Payments and contracts created from here are linked automatically; use “Attach” on a task or appointment to link it.</p> : (
@@ -171,6 +178,7 @@ export function DocumentDetail({ id, onClose }: { id: string | null; onClose: ()
               </TabsContent>
 
               <TabsContent value="insights" className="grid gap-4">
+                {docAi && <ExplainSection doc={doc} patch={patch} />}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <AiToggle value={useAi} onChange={setUseAi} />
                   <Button size="sm" onClick={runAnalysis} loading={busy === 'analyse'} disabled={!doc.ocr_text}><Sparkles />Analyse</Button>
@@ -251,6 +259,7 @@ export function DocumentDetail({ id, onClose }: { id: string | null; onClose: ()
           </div>
         )}
       </SheetContent>
+      {docAi && doc && <AskDocumentsDialog open={askOpen} onOpenChange={setAskOpen} docId={doc.id} onOpen={(d) => router.push(`/documents?open=${d}`, { scroll: false })} />}
     </Dialog>
   );
 }

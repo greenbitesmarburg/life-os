@@ -50,3 +50,22 @@ export const InboxSchema = z.object({
   actions: z.array(z.string().max(200)).max(6).catch([]),
   confidence: conf,
 });
+
+// plain-language explanation of a letter or contract (see domain/doc-intel.ts → Explanation)
+export const ExplanationSchema = z.object({
+  headline: z.string().min(1).max(300),
+  points: z.array(z.string().max(300)).max(8).catch([]),
+  actions: z.array(z.object({ text: z.string().min(1).max(200), due: dateStr.default(null) })).max(6).catch([]),
+  watch_out: z.array(z.string().max(300)).max(4).catch([]),
+});
+
+// what changed between two versions of a document
+export const CompareSchema = z.object({
+  summary: z.string().min(1).max(1200),
+  changes: z.array(z.object({
+    topic: z.string().min(1).max(80),
+    before: z.string().max(200).nullable().catch(null),
+    after: z.string().max(200).nullable().catch(null),
+    impact: z.enum(['better', 'worse', 'neutral', 'unclear']).catch('unclear'),
+  })).max(12).catch([]),
+});

@@ -3,7 +3,7 @@ import * as React from 'react';
 import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { FileImage, FileText, Folder, FolderPlus, Pencil, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { FileImage, FileText, Folder, FolderPlus, History, MessageCircleQuestion, Pencil, ScanText, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
 import { useApp, useInvalidate, useRows } from '@/lib/data';
 import { fmtDate } from '@/lib/domain/dates';
@@ -17,8 +17,9 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/menu';
 import { WorkspaceSelect } from '@/components/forms/common';
 import { DOC_TYPES, UploadDialog } from '@/components/documents/upload-dialog';
 import { DocumentDetail } from '@/components/documents/document-detail';
+import { AskDocumentsDialog, BatchOcrDialog, InsideDocuments, useAutoIndex, useDocAiReady } from '@/components/documents/doc-intel';
 
-type ListDoc = Pick<DocumentRow, 'id' | 'workspace_id' | 'folder_id' | 'title' | 'doc_type' | 'file_name' | 'mime_type' | 'size_bytes' | 'tags' | 'document_date' | 'summary' | 'ai_provider' | 'created_at'>;
+type ListDoc = Pick<DocumentRow, 'id' | 'workspace_id' | 'folder_id' | 'title' | 'doc_type' | 'file_name' | 'mime_type' | 'size_bytes' | 'tags' | 'document_date' | 'summary' | 'ai_provider' | 'created_at' | 'version' | 'superseded_by'>;
 const LIST_COLS = 'id, workspace_id, folder_id, title, doc_type, file_name, mime_type, size_bytes, tags, document_date, summary, ai_provider, created_at';
 
 export default function DocumentsPage() {
@@ -48,11 +49,16 @@ function Documents() {
   const [dropped, setDropped] = React.useState<File[]>([]);
   const [dragging, setDragging] = React.useState(false);
   const [folderDialog, setFolderDialog] = React.useState<{ id?: string; name: string; ws: string } | null>(null);
+  const docAi = useDocAiReady();   // migration 008: versions, search inside documents, ask, batch OCR
+  const [showOld, setShowOld] = React.useState(false);
+  const [askOpen, setAskOpen] = React.useState(false);
+  const [ocrOpen, setOcrOpen] = React.useState(false);
+  useAutoIndex(docAi);
 
   const { data: folders } = useRows<DocumentFolder>('document_folders', { build: (b) => b.order('name') });
   const { data: docs, isLoading, error } = useRows<ListDoc>('documents', {
-    select: LIST_COLS,
-    key: `${folder}|${type}|${tag}|${query}`,
+    select: docAi ? `${LIST_COLS}, version, superseded_by` : LIST_COLS,
+    key: `${folder}|${type}|${tag}|${query}|${docAi}|${showOld}`,
     build: (b) => {
       let x = b;
       if (folder === 'none') x = x.is('folder_id', null);
@@ -60,6 +66,7 @@ function Documents() {
       if (type) x = x.eq('doc_type', type);
       if (tag) x = x.contains('tags', [tag]);
       if (query) x = x.textSearch('search', query, { type: 'websearch', config: 'simple' });
+      if (docAi && !showOld) x = x.is('superseded_by', null);   // older versions are reachable from the newest one
       return x.order('created_at', { ascending: false }).limit(300);
     },
   });
@@ -101,7 +108,11 @@ function Documents() {
       <PageHeader
         title="Documents"
         subtitle="Your private vault — originals are stored unchanged, text is searchable."
-        actions={<Button size="sm" onClick={() => { setDropped([]); setUploadOpen(true); }}><Upload />Upload</Button>}
+        actions={<>
+          {docAi && <Button size="sm" variant="outline" onClick={() => setAskOpen(true)}><MessageCircleQuestion />Ask</Button>}
+          {docAi && <Button size="sm" variant="outline" onClick={() => setOcrOpen(true)}><ScanText />Read text</Button>}
+          <Button size="sm" onClick={() => { setDropped([]); setUploadOpen(true); }}><Upload />Upload</Button>
+        </>}
       />
 
       <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
@@ -137,6 +148,7 @@ function Documents() {
             </div>
             <Select value={type} onChange={(e) => setType(e.target.value)} className="w-auto" aria-label="Type"><option value="">All types</option>{DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select>
             {tags.length > 0 && <Select value={tag} onChange={(e) => setTag(e.target.value)} className="w-auto" aria-label="Tag"><option value="">All tags</option>{tags.map((t) => <option key={t} value={t}>#{t}</option>)}</Select>}
+            {docAi && <Button size="sm" variant={showOld ? 'secondary' : 'ghost'} aria-pressed={showOld} onClick={() => setShowOld((v) => !v)}><History />Older versions</Button>}
           </div>
 
           {error && <p className="mb-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{errorMessage(error)}</p>}
@@ -160,7 +172,7 @@ function Documents() {
                         <div className="flex items-start gap-3">
                           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"><Icon className="size-4 text-muted-foreground" /></span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">{d.title}</p>
+                            <p className="truncate text-sm font-medium">{d.title}{(d.version ?? 1) > 1 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">v{d.version}</span>}{d.superseded_by && <span className="ml-1.5 text-xs font-normal text-warning">older version</span>}</p>
                             <p className="truncate text-xs text-muted-foreground">{DOC_TYPES.find((t) => t.value === d.doc_type)?.label} · {fmtDate(d.document_date ?? d.created_at)}</p>
                           </div>
                           {d.ai_provider && <Sparkles className="size-3.5 shrink-0 text-muted-foreground" aria-label="Analysed" />}
@@ -177,6 +189,7 @@ function Documents() {
               })}
             </ul>
           )}
+          {docAi && <InsideDocuments query={query} onOpen={setOpen} />}
         </div>
       </div>
 
@@ -196,6 +209,8 @@ function Documents() {
         onUploaded={(ids) => { if (ids.length === 1) { setUploadOpen(false); setOpen(ids[0]); } }}
       />
       <DocumentDetail id={openId} onClose={() => setOpen(null)} />
+      {docAi && <AskDocumentsDialog open={askOpen} onOpenChange={setAskOpen} onOpen={setOpen} />}
+      {docAi && <BatchOcrDialog open={ocrOpen} onOpenChange={setOcrOpen} />}
 
       <Dialog open={Boolean(folderDialog)} onOpenChange={(o) => !o && setFolderDialog(null)}>
         <DialogContent title={folderDialog?.id ? 'Rename folder' : 'New folder'}>

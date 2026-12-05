@@ -21,7 +21,7 @@ export function useAiStatus() {
   }, { revalidateOnFocus: false });
 }
 
-export async function analyze<T>(mode: 'invoice' | 'document' | 'translate' | 'inbox', text: string, opts: { useAi: boolean; target?: 'en' | 'de'; workspaceId?: string | null }): Promise<{ result: T | null; provider: string; warning?: string | null }> {
+export async function analyze<T>(mode: 'invoice' | 'document' | 'translate' | 'inbox' | 'explain' | 'compare', text: string, opts: { useAi: boolean; target?: 'en' | 'de'; workspaceId?: string | null; lang?: 'en' | 'de'; textB?: string }): Promise<{ result: T | null; provider: string; warning?: string | null }> {
   const r = await fetch('/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode, text, ...opts }) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'Analysis failed');
   return r.json();
