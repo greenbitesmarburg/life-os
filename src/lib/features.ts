@@ -18,6 +18,8 @@ export const FEATURES = {
   life: { since: '2026-12', label: 'Life' },
   /** Documents: search inside all documents, ask your documents, plain-language explanations, versions & comparison, batch OCR. Needs migration 008. */
   docAI: { since: '2026-12', label: 'Document intelligence' },
+  /** Automations: rules (trigger → conditions → actions), run log with retries, n8n webhooks, letter drafts. Needs migration 009. */
+  automations: { since: '2026-12', label: 'Automations' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

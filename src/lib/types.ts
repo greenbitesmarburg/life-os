@@ -325,3 +325,56 @@ export interface OwnedItem {
   last_maintenance_on: string | null; maintenance_note: string | null; notes: string | null; archived: boolean; created_at: string; updated_at: string;
 }
 export interface FocusSession { id: UUID; workspace_id: UUID; user_id: UUID; task_id: UUID | null; started_at: string; ended_at: string | null; planned_minutes: number; note: string | null; created_at: string }
+
+// ───────── Phase 2 · increment 6 (migration 009) ─────────
+export interface Automation {
+  id: UUID;
+  workspace_id: UUID;
+  name: string;
+  enabled: boolean;
+  trigger: import('./domain/automation').TriggerType;
+  params: import('./domain/automation').TriggerParams;
+  conditions: import('./domain/automation').Condition[];
+  actions: import('./domain/automation').Action[];
+  hook_token_hash: string | null;
+  signing_secret: string;
+  last_run_at: string | null;
+  created_by: UUID | null;
+  created_at: string;
+  updated_at: string;
+}
+export type RunStatus = 'running' | 'success' | 'partial' | 'failed' | 'retry' | 'skipped';
+export interface AutomationRun {
+  id: number;
+  automation_id: UUID;
+  workspace_id: UUID;
+  dedupe_key: string;
+  status: RunStatus;
+  attempts: number;
+  next_retry_at: string | null;
+  event: { title?: string; date?: string | null; amount?: number | null; counterparty?: string | null; link?: string };
+  results: { i: number; type: string; ok: boolean; detail: string; retryable?: boolean }[];
+  error: string | null;
+  manual: boolean;
+  created_at: string;
+  finished_at: string | null;
+}
+export type DraftKind = 'payment_reminder' | 'cancellation' | 'letter';
+export interface Draft {
+  id: UUID;
+  workspace_id: UUID;
+  kind: DraftKind;
+  lang: 'de' | 'en';
+  title: string;
+  recipient: string | null;
+  subject: string | null;
+  body: string;
+  status: 'draft' | 'sent' | 'archived';
+  sent_at: string | null;
+  transaction_id: UUID | null;
+  contract_id: UUID | null;
+  automation_id: UUID | null;
+  dedupe_key: string | null;
+  created_at: string;
+  updated_at: string;
+}

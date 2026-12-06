@@ -33,7 +33,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | **3** | **AI layer and assistant**: provider-independent layer (Gemini, Groq or OpenRouter free tiers, optional Ollama) with caching, rate limits and usage meter; global command bar; create records from text or voice with confirmation; daily, weekly and monthly briefings in German and English | `20261205000006_ai_usage` | `assistant` | **run the SQL once**; optional extra free API keys |
 | **4** | **Life and goal management**: goals, milestones, habits, routines, contacts and birthdays, warranties and maintenance, time-blocking and focus sessions | `20261206000007_life` | `life` | **run the SQL once** |
 | **5** | **Document intelligence**: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `20261207000008_doc_intelligence` | `docAI` | **run the SQL once**; smart search uses the existing Gemini key or Ollama |
-| 6 | Automations: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `009_automations` | `automations` | optional self-hosted n8n |
+| **6** | **Automations**: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `20261208000009_automations` | `automations` | **run the SQL once**; optional self-hosted n8n |
 | 7 | Integrations: Gmail and Google Calendar (two-way), Outlook via Microsoft Graph, attachment import, conflict detection and slot suggestions | `010_integrations` | `integrations` | Google Cloud OAuth client and Microsoft Entra app registration |
 | 8 | Business: CRM (contacts, customers, suppliers), sales pipeline, KPIs and targets, consolidated reports, granular roles | `011_business` | `business` | run the SQL |
 | 9 | Experience and security: installable PWA with offline capture, customisable dashboard, morning and evening review, optional MFA, backup export schedule | `012_experience` | `pwa` | enable MFA in Supabase Auth |
@@ -241,3 +241,61 @@ feature flag, without touching working MVP flows. This file is the change log fo
   - **Ask** this document.
 - **Settings → Privacy & AI:** turn smart search on or off. Turning it on explains what is sent and starts indexing; turning it off deletes the vectors. New and changed documents are indexed in the background while the Documents page is open.
 - **GDPR export** includes versions and explanations. Passages and vectors are left out, because they are derived from the document text that is already exported.
+
+## 9. Increment 6 — what changed
+
+**Database** (`supabase/migrations/20261208000009_automations.sql`, also appended to `setup.sql`):
+
+- `automations`: one rule per row, with a trigger and its parameters, up to 10 conditions and 1–5 actions (JSON, checked on save). It also holds the SHA-256 of an incoming-webhook token (the token itself is never stored) and an HMAC secret for outgoing webhooks. Users can edit the rule fields only; `last_run_at` is written by the server.
+- `automation_runs`: the run log. A unique `(automation_id, dedupe_key)` means a rule acts at most once per bill, contract deadline, task, document or schedule period. It records status (success, partial, failed, retry), attempts, the next retry time and the outcome of each action. Only the server can write it; members can read it.
+- `drafts`: payment reminders, cancellation letters and free letters, linked to a payment, contract or rule, with a status (draft, sent, archived). They are de-duplicated per workspace, so a rule never writes the same letter twice.
+- A guard keeps every link inside the workspace. Rules and drafts are written to the activity log.
+
+**Tested** with PGlite: 96 checks pass for 001–009 and for `setup.sql` alone. New checks:
+
+- rule validation (unknown trigger, action count, token format);
+- isolation between users;
+- users can't fake `last_run_at` or write to the run log;
+- dedupe of runs and drafts;
+- no links across workspaces;
+- the activity log;
+- deleting a rule removes its runs but keeps its drafts.
+
+**Engine:**
+
+- `src/lib/domain/automation.ts` (16 tests): pure trigger matching.
+  - Triggers: bill due in N days, bill N days overdue, customer invoice N days late, cancellation deadline within N days (uses the existing contract schedule), task N days overdue, new document (optionally by type), daily/weekly/monthly schedule, webhook.
+  - Conditions on amount, payee, title, category, priority and document type; a condition on a missing field fails safe.
+  - `{{placeholders}}` templates, plain-language rule descriptions and validation.
+  - The outgoing webhook URL check: https only, with no localhost, private networks, link-local or metadata addresses.
+  - Retry back-off: 15 min, then 1 h, at most 3 attempts.
+  - German and English letters: payment reminder in three stages (reminder, first notice, final reminder with a reference to legal steps and default interest), and a cancellation with "fristgerecht zum …, hilfsweise zum nächstmöglichen Zeitpunkt", a request for written confirmation and an objection to retention calls.
+- `src/lib/server/automations.ts`: runs rules with the service-role client, always limited to the rules' workspaces.
+  - It claims each event in the run log before acting; if two runs overlap, only one acts.
+  - Actions: notify every workspace member, create a task, write a letter draft, or POST to a webhook. Webhook calls are signed (`X-LifeOS-Signature: sha256=…`), carry an `Idempotency-Key`, don't follow redirects, time out after 10 s and send event fields only.
+  - Failed actions are retried later. A retry repeats only the failed steps, so no duplicate tasks or notifications.
+- The daily cron job runs all rules and due retries.
+- `/api/automations/run`:
+  - a dry run as the user ("Test — what would happen now?"), which changes nothing;
+  - "Run now", limited to workspaces the user can edit and rate-limited.
+- `/api/automations/hook/[token]`: the incoming webhook for n8n.
+  - Bypasses the login middleware; the token is the credential, looked up by hash.
+  - 32 KB body limit, rate-limited.
+  - Takes only known fields (id, title, amount, currency, counterparty, date, link, text); `id` de-duplicates.
+
+**App** (flag `automations`, **Automations** in the navigation):
+
+- **Rules:**
+  - eight ready-made ideas: bill reminders, chasing unpaid invoices, final reminder, cancel in time, overdue tasks, weekly money check, new invoices to n8n, tasks from n8n;
+  - a three-step editor (When → Only if → Then) that offers only the actions that fit the trigger;
+  - a live test with "would run" or "already done" per event;
+  - pause and resume, "Run now", and delete;
+  - for webhooks: the private URL is shown once and can be replaced; the signing secret can be shown and copied.
+- **Run log:** status filter, the outcome of each action, retry attempt and next try, and a link to the record.
+- **Drafts:**
+  - letters to check, sent ones and archived ones;
+  - an editor that highlights `[placeholders]` still to fill in;
+  - copy, `.txt` download, print or save as PDF, archive, delete;
+  - "Mark as sent", which can also set the contract to "cancellation sent" so its deadline reminders stop;
+  - "New letter" by hand, from an unpaid invoice or an active contract.
+- **GDPR export** includes rules (without webhook secrets), the run log and drafts. The privacy notice describes what webhooks send.

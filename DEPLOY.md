@@ -74,6 +74,7 @@ New features sometimes come with a database update: a new file in `supabase/migr
 | `20261205000006_ai_usage.sql` | AI usage counter, AI response cache, separate consent for the assistant | AI answers in the assistant, Settings → Privacy & AI usage. Briefings and rule-based answers work without it. |
 | `20261206000007_life.sql` | habits & routines, life goals & milestones, people & birthdays, warranties & maintenance, focus sessions, time blocks | the **Life** page, birthday/warranty/maintenance reminders |
 | `20261207000008_doc_intelligence.sql` | search inside document text, the `vector` extension for smart search (enabled automatically), document versions, plain-language explanations | Documents → search results inside documents, **Ask**, **Read text**, versions & comparison, "In plain words"; Settings → smart search |
+| `20261208000009_automations.sql` | automation rules, run log with retries and de-duplication, letter drafts | the **Automations** page (rules run daily with the cron job and with “Run now”; both need `SUPABASE_SERVICE_ROLE_KEY`), payment reminder and cancellation letter drafts, n8n webhooks |
 
 Until you run it, those screens show "One database update needed" and the rest of the app keeps working. Run each file only once. A **new** project only needs `setup.sql`, which already contains every migration.
 
@@ -87,6 +88,7 @@ Phase 2 features can be hidden without code changes. In Vercel → Settings → 
 - `assistant`
 - `life`
 - `docAI`
+- `automations`
 
 ---
 
@@ -98,6 +100,8 @@ Phase 2 features can be hidden without code changes. In Vercel → Settings → 
 | Confirmation link opens `localhost` | Set the Site URL and Redirect URL in step 3, and `NEXT_PUBLIC_SITE_URL` in Vercel. |
 | "Profile could not be loaded" after sign-up | `setup.sql` didn't run completely. Run it on a fresh project. |
 | Account deletion fails | `SUPABASE_SERVICE_ROLE_KEY` is missing in Vercel. |
+| Automations: “Run now” says it needs SUPABASE_SERVICE_ROLE_KEY | Add the key in Vercel and redeploy. Rules notify every member of a workspace, which the server can only do with that key. |
+| An n8n webhook rule answers 404 | The URL was replaced (“Create new URL”), the rule is paused, or its trigger isn’t “A webhook is called”. |
 | AI toggle says "not configured" | Add `GEMINI_API_KEY` (or another provider key) and redeploy. Optional; everything else works without it. |
 | "Run database migration 006 first" in the assistant | Run `20261205000006_ai_usage.sql` in the SQL Editor (section 6). |
 | Not receiving e-mails | Supabase's free mailer is rate-limited. Wait a few minutes or set up SMTP. |
