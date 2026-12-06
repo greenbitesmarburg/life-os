@@ -21,9 +21,11 @@ import { WorkspaceSelect } from '@/components/forms/common';
 import { ActivityLog } from '@/components/activity-log';
 import { SmartSearchCard } from '@/components/documents/doc-intel';
 import { isEnabled } from '@/lib/features';
+import { IntegrationsTab } from '@/components/integrations/settings';
 
 const ACTIVITY = isEnabled('activityLog');
-const TABS = ['profile', 'workspaces', 'categories', 'accounts', 'notifications', 'privacy', ...(ACTIVITY ? ['activity'] : [])] as const;
+const INTEGRATIONS = isEnabled('integrations');
+const TABS = ['profile', 'workspaces', 'categories', 'accounts', 'notifications', ...(INTEGRATIONS ? ['integrations'] : []), 'privacy', ...(ACTIVITY ? ['activity'] : [])] as const;
 
 export default function SettingsPage() {
   return <Suspense><Settings /></Suspense>;
@@ -43,6 +45,7 @@ function Settings() {
           <TabsTrigger value="categories">Categories</TabsTrigger>
           <TabsTrigger value="accounts">Accounts</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          {INTEGRATIONS && <TabsTrigger value="integrations">Integrations</TabsTrigger>}
           <TabsTrigger value="privacy">Privacy & data</TabsTrigger>
           {ACTIVITY && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
@@ -51,6 +54,7 @@ function Settings() {
         <TabsContent value="categories"><CategoriesTab /></TabsContent>
         <TabsContent value="accounts"><AccountsTab /></TabsContent>
         <TabsContent value="notifications"><Card><CardHeader title="Notifications" subtitle="Changes save automatically." /><div className="px-4 pb-4"><NotificationPrefsForm /></div></Card></TabsContent>
+        {INTEGRATIONS && <TabsContent value="integrations"><IntegrationsTab /></TabsContent>}
         <TabsContent value="privacy"><PrivacyTab /></TabsContent>
         {ACTIVITY && <TabsContent value="activity"><ActivityLog /></TabsContent>}
       </Tabs>

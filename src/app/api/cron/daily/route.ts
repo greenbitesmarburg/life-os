@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/server';
 import { syncNotifications } from '@/lib/server/notify';
 import { buildDigest } from '@/lib/domain/notifications';
 import { runAutomations } from '@/lib/server/automations';
+import { syncIntegrations } from '@/lib/server/integrations/sync';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -23,6 +24,7 @@ function authorised(req: NextRequest): boolean {
  */
 export async function GET(req: NextRequest) {
   if (!authorised(req)) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
+  const started = Date.now();
   const db = supabaseAdmin();
   const weekly = new Date().getDay() === 1; // Monday → weekly review
   const results: { user: string; created: number; emailed: boolean; error?: string }[] = [];
@@ -55,7 +57,14 @@ export async function GET(req: NextRequest) {
   // automation rules of every workspace, plus due retries (migration 009; skipped when it doesn't exist yet)
   let automations: Awaited<ReturnType<typeof runAutomations>> | { error: string };
   try { automations = await runAutomations(db); } catch (e) { automations = { error: e instanceof Error ? e.message : 'failed' }; }
+  // calendar & mail connections with the time that is left (migration 010; skipped when it doesn't exist yet).
+  // Vercel Hobby runs cron once a day — the app also syncs when the calendar is opened and with "Sync now".
+  let integrations: { synced: number; failed: number } | { error: string };
+  try {
+    const r = await syncIntegrations(db, { deadline: started + 55_000 });
+    integrations = { synced: r.filter((x) => x.ok).length, failed: r.filter((x) => x.error).length };
+  } catch (e) { integrations = { error: e instanceof Error ? e.message : 'failed' }; }
   // expired AI responses (table from migration 006; ignored when it doesn't exist yet)
   const purge = await db.from('ai_cache').delete({ count: 'exact' }).lt('expires_at', new Date().toISOString());
-  return NextResponse.json({ ok: true, automations, aiCachePurged: purge.error ? 0 : purge.count ?? 0, users: results.length, created: results.reduce((s, r) => s + r.created, 0), errors: results.filter((r) => r.error).length });
+  return NextResponse.json({ ok: true, automations, integrations, aiCachePurged: purge.error ? 0 : purge.count ?? 0, users: results.length, created: results.reduce((s, r) => s + r.created, 0), errors: results.filter((r) => r.error).length });
 }

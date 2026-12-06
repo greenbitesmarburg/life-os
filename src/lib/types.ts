@@ -116,6 +116,8 @@ export interface CalEvent {
   recurrence: string | null;
   remind_minutes_before: number | null;
   task_id?: UUID | null;   // time block for a task (migration 007)
+  integration_id?: UUID | null;   // imported from / synced with Google or Outlook (migration 010)
+  sync_dirty?: boolean;
 }
 
 export type BillingFrequency = 'one_time' | 'weekly' | 'monthly' | 'quarterly' | 'half_yearly' | 'yearly';

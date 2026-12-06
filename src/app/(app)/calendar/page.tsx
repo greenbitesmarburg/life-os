@@ -19,6 +19,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useQuickAdd } from '@/components/shell/quick-add';
 import { useOpenAgendaItem } from '@/components/agenda-list';
 import type { CalView } from '@/components/calendar-view';
+import { CalendarSyncBar } from '@/components/integrations/calendar';
 
 const CalendarView = dynamic(() => import('@/components/calendar-view').then((m) => m.CalendarView), { ssr: false, loading: () => <Skeleton className="h-[600px]" /> });
 
@@ -96,6 +97,7 @@ function CalendarInner() {
             );
           })}
         </div>
+        <CalendarSyncBar />
         {error && <p className="mb-2 text-sm text-destructive">{errorMessage(error)}</p>}
         <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
           <CalendarView

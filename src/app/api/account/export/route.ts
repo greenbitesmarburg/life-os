@@ -1,3 +1,4 @@
+import { INTEGRATION_COLUMNS } from '@/lib/domain/integrations';
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 
@@ -13,9 +14,11 @@ const TABLES = [
   'life_goals', 'goal_milestones', 'habits', 'habit_logs', 'contacts', 'owned_items', 'focus_sessions',
   // migration 009 (automations)
   'automations', 'automation_runs', 'drafts',
+  // migration 010 (integrations) — connection settings and the mail import log; never tokens or sync state
+  'integrations', 'mail_imports',
 ] as const;
 const OPTIONAL = new Set<string>(['balance_items', 'net_worth_snapshots', 'savings_goals', 'goal_contributions', 'audit_log', 'ai_usage',
-  'life_goals', 'goal_milestones', 'habits', 'habit_logs', 'contacts', 'owned_items', 'focus_sessions', 'automations', 'automation_runs', 'drafts']);
+  'life_goals', 'goal_milestones', 'habits', 'habit_logs', 'contacts', 'owned_items', 'focus_sessions', 'automations', 'automation_runs', 'drafts', 'integrations', 'mail_imports']);
 const ORDER: Record<string, string> = { net_worth_snapshots: 'month', workspace_members: 'created_at', ai_usage: 'day', habit_logs: 'day' };
 
 /**
@@ -45,7 +48,8 @@ export async function GET() {
     for (let from = 0; ; from += 1000) {
       // automations: no webhook secrets in an export file
       const sel = t === 'documents' ? (docV8 ? `${DOC_COLS}, replaces_id, superseded_by, version, explanation` : DOC_COLS)
-        : t === 'automations' ? 'id, workspace_id, name, enabled, trigger, params, conditions, actions, last_run_at, created_by, created_at, updated_at' : '*';
+        : t === 'automations' ? 'id, workspace_id, name, enabled, trigger, params, conditions, actions, last_run_at, created_by, created_at, updated_at'
+        : t === 'integrations' ? INTEGRATION_COLUMNS : '*';
       const { data, error } = await db.from(t).select(sel).order(ORDER[t] ?? 'id').range(from, from + 999);
       if (error && OPTIONAL.has(t) && /does not exist|could not find the table/i.test(error.message)) continue tables;
       if (error) return NextResponse.json({ error: `${t}: ${error.message}` }, { status: 500 });

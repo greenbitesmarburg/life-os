@@ -34,7 +34,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | **4** | **Life and goal management**: goals, milestones, habits, routines, contacts and birthdays, warranties and maintenance, time-blocking and focus sessions | `20261206000007_life` | `life` | **run the SQL once** |
 | **5** | **Document intelligence**: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `20261207000008_doc_intelligence` | `docAI` | **run the SQL once**; smart search uses the existing Gemini key or Ollama |
 | **6** | **Automations**: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `20261208000009_automations` | `automations` | **run the SQL once**; optional self-hosted n8n |
-| 7 | Integrations: Gmail and Google Calendar (two-way), Outlook via Microsoft Graph, attachment import, conflict detection and slot suggestions | `010_integrations` | `integrations` | Google Cloud OAuth client and Microsoft Entra app registration |
+| **7** | **Integrations**: Gmail and Google Calendar (two-way), Outlook via Microsoft Graph, attachment import, conflict detection and slot suggestions | `20261209000010_integrations` | `integrations` | **run the SQL once**; Google Cloud OAuth client and/or Microsoft Entra app registration (DEPLOY.md § 8) |
 | 8 | Business: CRM (contacts, customers, suppliers), sales pipeline, KPIs and targets, consolidated reports, granular roles | `011_business` | `business` | run the SQL |
 | 9 | Experience and security: installable PWA with offline capture, customisable dashboard, morning and evening review, optional MFA, backup export schedule | `012_experience` | `pwa` | enable MFA in Supabase Auth |
 
@@ -299,3 +299,33 @@ feature flag, without touching working MVP flows. This file is the change log fo
   - "Mark as sent", which can also set the contract to "cancellation sent" so its deadline reminders stop;
   - "New letter" by hand, from an unpaid invoice or an active contract.
 - **GDPR export** includes rules (without webhook secrets), the run log and drafts. The privacy notice describes what webhooks send.
+
+## 10. Increment 7 — what changed
+
+**Database** (`supabase/migrations/20261209000010_integrations.sql`, also appended to `setup.sql`):
+
+- `integrations`: one connected account per user and provider (`google`, `microsoft`), the granted features (`calendar`, `mail`) and scopes, the target workspace, settings (calendar, two-way, add new appointments, mail import and filter, time zone), status and last error. Owner-only read; users can't read `sync_state` (column grants) and can't write at all — every change goes through the API, which checks ownership and workspace rights.
+- `integration_secrets`: access and refresh tokens, encrypted by the app with AES-256-GCM (`INTEGRATIONS_ENCRYPTION_KEY`). No access for `anon` / `authenticated`.
+- `events` gains `integration_id`, `external_id`, `external_etag`, `external_updated_at`, `synced_at`, `sync_dirty`, unique per connection and external id. A trigger stops signed-in users from setting or moving those link columns (so nobody can push events into someone else's calendar) and marks an imported event for pushing when its title, notes, place, times or repeat rule change.
+- `integration_outbox`: deletions of imported events by users, queued for the provider. No foreign key, so it never blocks deleting a workspace or connection; server-side deletions aren't queued.
+- `mail_imports`: one row per attachment (`imported`, `duplicate`, `skipped`, `failed`), unique per message and attachment; owner-only read.
+- Connections are not in the activity log on purpose: that log is visible to every workspace member, a connection is personal.
+
+**Tested** with PGlite: 121 checks for 001–010; `setup.sql` alone passes all but the two vector-search checks, which hit a known PGlite wasm crash that happens without 010 too. The 25 new checks cover: users can't create, change or delete connections directly; owner-only read; sync state and tokens unreadable; link columns can't be set or changed by users, including linking to another user's connection; edits mark for push, local-only fields don't; deletions are queued only for user deletes; outbox unreadable; mail log dedupe and isolation; removing a connection keeps imported events as local ones and deletes tokens and log; deleting a workspace still works with queued deletions.
+
+**Engine:**
+
+- `src/lib/domain/integrations.ts` (15 tests): least-privilege scopes per feature and granted-feature detection; time-zone conversion without libraries; Google and Graph event mapping both ways (exclusive vs. inclusive all-day end dates, all-day midnights shifted to UTC, RRULE kept and EXDATE dropped, cancelled and changed occurrences, HTML descriptions); "later change wins"; which attachments are importable (PDF and images, ≤ 10 MB, no tiny logos); mail word filter; overlap detection and free-time suggestions.
+- `src/lib/server/integrations/providers.ts`: Google Calendar v3, Gmail v1 and Microsoft Graph v1.0 with plain `fetch` and 15 s timeouts. Google: `timeMin` (60 days back) for the first listing, then `updatedMin` with deletions; client-chosen event ids make creating an event idempotent. Microsoft: `calendarView/delta` for 30 days back to a year ahead, renewed monthly; `transactionId` for idempotent creation; delta links must point to Graph.
+- `src/lib/server/integrations/sync.ts`: one locked run per connection; refreshes tokens (Microsoft rotates them); pulls, resolves conflicts, pushes queued deletions, edits and (optionally) new appointments; imports mail attachments into storage + `documents` (duplicates by SHA-256); everything bounded per run and by a deadline, so it fits the function time limit and continues next time. Revoked or expired access sets the connection to "reconnect needed".
+- OAuth: `/api/integrations/[provider]/connect` (state + PKCE in a 10-minute httpOnly cookie bound to the user and workspace) and `/callback` (state check, code exchange, granted scopes, account e-mail, encrypted tokens). `/api/integrations/connection/[id]` (PATCH settings, DELETE = revoke + optional removal of imported appointments), `/calendars` (picker), `/api/integrations/sync` (Sync now / throttled auto-sync), `/api/integrations/status` (which providers are configured).
+- The daily cron job syncs all connections with the time left; account deletion revokes Google access first.
+
+**App** (flag `integrations`):
+
+- **Settings → Integrations:** connect Google or Microsoft with a choice of Calendar and/or Mail and the target workspace; per connection: status, last sync and errors, Sync now, Reconnect, target workspace, calendar picker (switching removes the old calendar's imported appointments after confirmation), send changes back, add new appointments, mail import on/off, word filter, the last imported attachments with links, Disconnect (keep or remove imported appointments).
+- **Calendar:** a sync bar with connected accounts, last sync, problems and Sync now; auto-sync on open at most every 10 minutes.
+- **Appointment form:** an overlap warning with other appointments and timed tasks, and "Suggest a free time" with slots of the same length on that day and the next six (8:00–20:00, quarter hours, spread out); imported appointments say they sync back.
+- **GDPR export** includes connections (without tokens or sync state) and the mail import log. The privacy notice describes calendar and mail access, including the Google API limited-use statement.
+
+**Known limits:** Google changes to a single occurrence of a series and Outlook series as a whole are not synced; removing a repeat rule in Life OS doesn't remove it in Google; Outlook doesn't get series created in Life OS; Microsoft tokens are not revoked automatically (users remove the app at myapps.microsoft.com); Vercel Hobby runs cron once a day, so sync otherwise happens when the calendar is opened or with Sync now.

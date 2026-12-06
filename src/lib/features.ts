@@ -20,6 +20,8 @@ export const FEATURES = {
   docAI: { since: '2026-12', label: 'Document intelligence' },
   /** Automations: rules (trigger → conditions → actions), run log with retries, n8n webhooks, letter drafts. Needs migration 009. */
   automations: { since: '2026-12', label: 'Automations' },
+  /** Integrations: Google Calendar + Gmail, Outlook via Microsoft Graph — two-way calendar sync, mail attachments into Documents. Needs migration 010. */
+  integrations: { since: '2026-12', label: 'Google & Microsoft integrations' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

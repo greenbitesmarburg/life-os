@@ -12,6 +12,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/form';
 import { DialogFooter } from '@/components/ui/dialog';
 import { CategorySelect, WorkspaceSelect, joinDateTime, splitDateTime } from './common';
 import { AllDayToggle } from './task-form';
+import { ScheduleHint } from '@/components/integrations/calendar';
 
 export const EVENT_KINDS: { value: EventKind; label: string }[] = [
   { value: 'appointment', label: 'Appointment' }, { value: 'meeting', label: 'Meeting' }, { value: 'personal', label: 'Personal' },
@@ -43,6 +44,12 @@ export function EventForm({ initial, onDone }: { initial?: Partial<CalEvent>; on
   const [remind, setRemind] = React.useState(initial?.remind_minutes_before != null ? String(initial.remind_minutes_before) : '');
   const [category, setCategory] = React.useState<string | null>(initial?.category_id ?? null);
   const [busy, setBusy] = React.useState(false);
+
+  const startD = !allDay && date && start ? new Date(joinDateTime(date, start)!) : null;
+  const endD = !allDay && end ? new Date(joinDateTime(endDate || date, end)!) : null;
+  function pick(a: Date, b: Date) {
+    setDate(format(a, 'yyyy-MM-dd')); setStart(format(a, 'HH:mm')); setEndDate(format(b, 'yyyy-MM-dd')); setEnd(format(b, 'HH:mm'));
+  }
 
   function changeKind(k: EventKind) {
     setKind(k);
@@ -81,6 +88,7 @@ export function EventForm({ initial, onDone }: { initial?: Partial<CalEvent>; on
           </Select>
         </Field>
       </div>
+      {initial?.integration_id && <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">Imported from a connected calendar. Changes here are sent back when “Send changes back” is on (Settings → Integrations).</p>}
       <AllDayToggle checked={allDay} onChange={setAllDay} />
       <div className="grid grid-cols-2 gap-3">
         <Field label={allDay ? 'Date' : 'Start date'} htmlFor="e-date"><Input id="e-date" type="date" required value={date} onChange={(e) => { setDate(e.target.value); if (!endDate || endDate < e.target.value) setEndDate(e.target.value); }} /></Field>
@@ -102,6 +110,7 @@ export function EventForm({ initial, onDone }: { initial?: Partial<CalEvent>; on
         <Field label="Location" htmlFor="e-loc"><Input id="e-loc" value={location} onChange={(e) => setLocation(e.target.value)} /></Field>
         <CategorySelect workspaceId={ws} scope="event" value={category} onChange={setCategory} id="e-cat" />
       </div>
+      <ScheduleHint start={startD} end={endD} exceptId={initial?.id} onPick={pick} />
       <Field label="Notes" htmlFor="e-desc"><Textarea id="e-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <DialogFooter className="mt-1"><Button type="submit" loading={busy}>{editing ? 'Save changes' : 'Add to calendar'}</Button></DialogFooter>
     </form>

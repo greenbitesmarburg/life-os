@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { supabaseAdmin, supabaseServer } from '@/lib/supabase/server';
+import { revokeAllFor } from '@/lib/server/integrations/sync';
 
 export const runtime = 'nodejs';
 
@@ -28,6 +29,8 @@ export async function POST(req: NextRequest) {
     const r = await admin.storage.from('documents').remove(list.slice(i, i + 500));
     if (r.error) return NextResponse.json({ error: `Could not remove files: ${r.error.message}` }, { status: 500 });
   }
+
+  await revokeAllFor(admin, user.id);   // best effort: withdraw Google access before the tokens are deleted
 
   const del = await admin.auth.admin.deleteUser(user.id);
   if (del.error) return NextResponse.json({ error: del.error.message }, { status: 500 });
