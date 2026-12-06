@@ -4,7 +4,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { Archive, ArchiveRestore, Download, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Download, Plus, ShieldCheck, Sparkles, Trash2, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
 import { useApp } from '@/lib/data';
 import { COLOR_NAMES, type Account, type Category, type CategoryScope, type ColorName, type Workspace, type WorkspaceKind } from '@/lib/types';
@@ -22,6 +22,7 @@ import { ActivityLog } from '@/components/activity-log';
 import { SmartSearchCard } from '@/components/documents/doc-intel';
 import { isEnabled } from '@/lib/features';
 import { IntegrationsTab } from '@/components/integrations/settings';
+import { MembersDialog } from '@/components/business/members';
 
 const ACTIVITY = isEnabled('activityLog');
 const INTEGRATIONS = isEnabled('integrations');
@@ -104,6 +105,8 @@ function ProfileTab() {
 function WorkspacesTab() {
   const { allWorkspaces, refreshMeta, setSelected, selected } = useApp();
   const [edit, setEdit] = React.useState<Partial<Workspace> | null>(null);
+  const [people, setPeople] = React.useState<Workspace | null>(null);
+  const sharing = isEnabled('business');
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -154,13 +157,15 @@ function WorkspacesTab() {
                 <p className="truncate text-sm font-medium">{w.name}</p>
                 <p className="text-xs capitalize text-muted-foreground">{w.kind}{w.vat_id ? ` · VAT ${w.vat_id}` : ''}{w.archived ? ' · archived' : ''}</p>
               </button>
+              {sharing && w.kind !== 'personal' && <Button size="icon-sm" variant="ghost" onClick={() => setPeople(w)} aria-label={`People in ${w.name}`} title="People & roles"><Users /></Button>}
               <Button size="icon-sm" variant="ghost" onClick={() => archive(w)} aria-label={w.archived ? `Restore ${w.name}` : `Archive ${w.name}`}>{w.archived ? <ArchiveRestore /> : <Archive />}</Button>
               {w.kind !== 'personal' && <Button size="icon-sm" variant="ghost" onClick={() => remove(w)} aria-label={`Delete ${w.name}`}><Trash2 /></Button>}
             </li>
           ))}
         </ul>
       </Card>
-      <p className="text-xs text-muted-foreground">Archived workspaces are hidden from the switcher and dashboard but keep all their data. Your personal workspace can’t be deleted.</p>
+      {people && <MembersDialog workspace={people} onClose={() => setPeople(null)} />}
+      <p className="text-xs text-muted-foreground">{sharing ? 'Share a business or custom workspace with the people icon: invite by link and choose what each person can see. ' : ''}Archived workspaces are hidden from the switcher and dashboard but keep all their data. Your personal workspace can’t be deleted.</p>
       <Dialog open={Boolean(edit)} onOpenChange={(o) => !o && setEdit(null)}>
         <DialogContent title={edit?.id ? 'Edit workspace' : 'New workspace'} description={edit?.id ? undefined : 'Each business gets its own categories, accounts, budgets and documents.'}>
           {edit && (

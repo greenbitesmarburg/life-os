@@ -77,6 +77,7 @@ New features sometimes come with a database update: a new file in `supabase/migr
 | `20261207000008_doc_intelligence.sql` | search inside document text, the `vector` extension for smart search (enabled automatically), document versions, plain-language explanations | Documents → search results inside documents, **Ask**, **Read text**, versions & comparison, "In plain words"; Settings → smart search |
 | `20261208000009_automations.sql` | automation rules, run log with retries and de-duplication, letter drafts | the **Automations** page (rules run daily with the cron job and with “Run now”; both need `SUPABASE_SERVICE_ROLE_KEY`), payment reminder and cancellation letter drafts, n8n webhooks |
 | `20261209000010_integrations.sql` | connected Google / Microsoft accounts (tokens encrypted, server-only), sync columns on appointments, mail import log | Settings → **Integrations**, the sync bar on the calendar, overlap warnings and free-time suggestions in the appointment form |
+| `20261210000011_business.sql` | CRM fields on contacts (leads, company, VAT ID, payment terms, tags), contact link on payments, deals, CRM activity log, KPI targets, invitation links, per-area access limits for members (restrictive RLS) | **Business** (KPIs, pipeline, customers & suppliers, reports) and Settings → Workspaces → **People & roles** |
 
 Until you run it, those screens show "One database update needed" and the rest of the app keeps working. Run each file only once. A **new** project only needs `setup.sql`, which already contains every migration.
 
@@ -92,6 +93,7 @@ Phase 2 features can be hidden without code changes. In Vercel → Settings → 
 - `docAI`
 - `automations`
 - `integrations`
+- `business`
 
 ## 8. Integrations — Google and Microsoft (optional)
 

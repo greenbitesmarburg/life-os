@@ -35,7 +35,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | **5** | **Document intelligence**: pgvector embeddings, semantic search, Q&A with source excerpts, plain-language letter explanations, contract comparison, versioning, batch OCR | `20261207000008_doc_intelligence` | `docAI` | **run the SQL once**; smart search uses the existing Gemini key or Ollama |
 | **6** | **Automations**: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `20261208000009_automations` | `automations` | **run the SQL once**; optional self-hosted n8n |
 | **7** | **Integrations**: Gmail and Google Calendar (two-way), Outlook via Microsoft Graph, attachment import, conflict detection and slot suggestions | `20261209000010_integrations` | `integrations` | **run the SQL once**; Google Cloud OAuth client and/or Microsoft Entra app registration (DEPLOY.md § 8) |
-| 8 | Business: CRM (contacts, customers, suppliers), sales pipeline, KPIs and targets, consolidated reports, granular roles | `011_business` | `business` | run the SQL |
+| **8** | **Business**: CRM (contacts, customers, suppliers), sales pipeline, KPIs and targets, consolidated reports, granular roles | `20261210000011_business` | `business` | **run the SQL once** |
 | 9 | Experience and security: installable PWA with offline capture, customisable dashboard, morning and evening review, optional MFA, backup export schedule | `012_experience` | `pwa` | enable MFA in Supabase Auth |
 
 ## 3. Rules every increment follows
@@ -329,3 +329,30 @@ feature flag, without touching working MVP flows. This file is the change log fo
 - **GDPR export** includes connections (without tokens or sync state) and the mail import log. The privacy notice describes calendar and mail access, including the Google API limited-use statement.
 
 **Known limits:** Google changes to a single occurrence of a series and Outlook series as a whole are not synced; removing a repeat rule in Life OS doesn't remove it in Google; Outlook doesn't get series created in Life OS; Microsoft tokens are not revoked automatically (users remove the app at myapps.microsoft.com); Vercel Hobby runs cron once a day, so sync otherwise happens when the calendar is opened or with Sync now.
+
+## 11. Increment 8 — what changed
+
+**Database** (`supabase/migrations/20261210000011_business.sql`, also appended to `setup.sql`):
+
+- `contacts`: relation `lead` added; new columns `company`, `vat_id`, `address`, `website`, `customer_number`, `payment_terms_days`, `tags`. Existing contacts keep working unchanged.
+- `transactions.contact_id`: optional link from a payment to a customer or supplier (must be in the same workspace).
+- `deals`: title, contact, value and currency, stage (`lead` → `qualified` → `proposal` → `negotiation` → `won` / `lost`), probability (or the stage default), expected close, owner, source, lost reason, notes. `closed_at` is set and cleared by a trigger when a deal is won, lost or reopened.
+- `crm_activities`: calls, e-mails, meetings, notes, offers and orders for a contact and/or a deal, optionally with a follow-up task.
+- `kpi_targets`: one target per workspace, metric (revenue, expenses, profit, margin, new customers, deals won, won value, pipeline value, win rate) and period (month, quarter, year).
+- Links between contacts, deals, activities, tasks and payments are checked to stay inside one workspace. Deals and targets are in the activity log.
+- **Granular roles:** `workspace_members.access` holds optional per-area limits (`finance`, `documents`, `contracts`, `planning`, `crm`, `automations` → `none`, `read`, `write`). They are enforced by *restrictive* RLS policies on 22 tables plus document links, the activity log and stored document files, so they can only take rights away — never add any. Owners are never limited; editors and viewers without limits behave exactly as before. Server jobs (notifications, automations, integrations) apply the same limits.
+- The owner's membership can't be changed or removed; members can leave a workspace themselves.
+- `workspace_invites`: invitation links for business and custom workspaces (never the personal one). Only the SHA-256 of the link token is stored; a link works once, for the invited e-mail address, for 14 days. `accept_invite(token)` adds the member; `workspace_people(ws)` shows co-members' names and e-mails to members only.
+
+**Tested** with PGlite: 160 checks for 001–011 (39 new: invitations — creation rights, personal workspaces, hash-only, wrong e-mail, expiry, reuse; people list; area limits for read and write on finance, documents, planning, CRM and the activity log; owner guard; leaving; CRM and deal rules; target uniqueness; deletions with links).
+
+**Engine:** `src/lib/domain/business.ts` (10 tests): pipeline totals and weighting, deals needing attention (past the expected close or 14 days without activity), period maths, KPIs on a cash basis with pace-aware target progress, monthly P&L per workspace, receivables/payables aging, totals per customer and supplier (by link or by name), CSV, role presets and access normalisation. `src/lib/server/access.ts` applies the limits in server jobs.
+
+**App** (flag `business`, new **Business** page in the navigation):
+
+- **KPIs & targets:** month, quarter or year for one workspace; every metric against the previous period and its target, with "ahead / on track / behind" based on how much of the period has passed.
+- **Pipeline:** kanban by stage (drag cards or use the stage menu), won and lost lists, weighted totals, a "needs attention" list, deal details with an activity log and follow-up tasks.
+- **Customers & suppliers:** search and filter, paid / open / overdue per contact, their deals, payments and activity, linking matching payments in one click.
+- **Reports:** for all workspaces in the switcher — monthly P&L per workspace and in total, open items by age, top customers and suppliers, the pipeline by stage; CSV downloads and Print / PDF. Each currency is reported separately.
+- **Settings → Workspaces → People & roles** (people icon on business and custom workspaces): members with their role, change role (Editor, Viewer, Accountant / tax advisor, Sales, Assistant or custom per area), remove members, leave; invitation links with role and open/expired invitations. `/invite/<token>` accepts a link after signing in.
+- **GDPR export** includes deals, CRM activities, targets and invitations (without the link hash). The privacy notice explains what co-members can see.

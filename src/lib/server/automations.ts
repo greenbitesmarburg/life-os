@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHmac } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { level, type Access, type Area, type BaseRole } from '@/lib/domain/business';
 import {
   cancellationLetter, eventsFor, matches, paymentReminderLetter, render, retryDelayMs, webhookUrlProblem, MAX_ATTEMPTS,
   type Action, type AutoEvent, type Rule, type Snapshot, type TriggerType,
@@ -36,19 +37,29 @@ export async function loadSnapshot(db: SupabaseClient, ws: string[], triggers: S
   };
 }
 
-interface Ctx { db: SupabaseClient; now: Date; members: Map<string, string[]>; sender: Map<string, string> }
+type Member = { user_id: string; role: BaseRole; access: Access };
+interface Ctx { db: SupabaseClient; now: Date; members: Map<string, Member[]>; sender: Map<string, string> }
+
+/** The area a trigger's records belong to — members limited to "none" there aren't notified (migration 011 roles). */
+const TRIGGER_AREA: Record<string, Area> = {
+  bill_due: 'finance', bill_overdue: 'finance', invoice_overdue: 'finance', contract_deadline: 'contracts',
+  task_overdue: 'planning', document_added: 'documents', schedule: 'automations', webhook: 'automations',
+};
 
 async function loadCtx(db: SupabaseClient, rules: DbRule[], now: Date): Promise<Ctx> {
   const ws = [...new Set(rules.map((r) => r.workspace_id))];
   const [{ data: wsRows }, { data: mem }] = await Promise.all([
     db.from('workspaces').select('id, name, kind, owner_id').in('id', ws),
-    db.from('workspace_members').select('workspace_id, user_id').in('workspace_id', ws),
+    db.from('workspace_members').select('workspace_id, user_id, role, access').in('workspace_id', ws)
+      .then((r) => (r.error ? db.from('workspace_members').select('workspace_id, user_id, role').in('workspace_id', ws) : r)),
   ]);
   const people = [...new Set([...(wsRows ?? []).map((w) => w.owner_id as string), ...rules.map((r) => r.created_by).filter(Boolean) as string[]])];
   const { data: profiles } = people.length ? await db.from('profiles').select('id, display_name').in('id', people) : { data: [] };
   const nameOf = new Map((profiles ?? []).map((p) => [p.id as string, (p.display_name as string | null) ?? '']));
-  const members = new Map<string, string[]>();
-  for (const m of mem ?? []) members.set(m.workspace_id, [...(members.get(m.workspace_id) ?? []), m.user_id]);
+  const members = new Map<string, Member[]>();
+  for (const m of (mem ?? []) as { workspace_id: string; user_id: string; role: BaseRole; access?: Access | null }[]) {
+    members.set(m.workspace_id, [...(members.get(m.workspace_id) ?? []), { user_id: m.user_id, role: m.role, access: m.access ?? {} }]);
+  }
   const sender = new Map<string, string>();
   for (const w of wsRows ?? []) sender.set(w.id, w.kind === 'business' ? w.name : nameOf.get(w.owner_id) || w.name);
   return { db, now, members, sender };
@@ -61,7 +72,8 @@ async function runAction(ctx: Ctx, rule: DbRule, e: AutoEvent, a: Action, i: num
   try {
     switch (a.type) {
       case 'notify': {
-        const users = ctx.members.get(rule.workspace_id) ?? [];
+        const area = TRIGGER_AREA[rule.trigger] ?? 'automations';
+        const users = (ctx.members.get(rule.workspace_id) ?? []).filter((m) => level(m.role, m.access, area) !== 'none').map((m) => m.user_id);
         if (!users.length) return { ...base, ok: true, detail: 'nobody to notify' };
         const { error } = await db.from('notifications').upsert(users.map((u) => ({
           user_id: u, workspace_id: rule.workspace_id, kind: 'automation', title: render(a.title || '{{title}}', e, rule.name).slice(0, 300) || rule.name,

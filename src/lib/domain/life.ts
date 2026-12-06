@@ -197,5 +197,5 @@ export function lifeNotifications(data: { contacts: Contact[]; items: OwnedItem[
 }
 
 export const AREA_LABEL: Record<LifeGoal['area'], string> = { health: 'Health', career: 'Career', finance: 'Finance', relationships: 'Relationships', learning: 'Learning', personal: 'Personal', business: 'Business', home: 'Home', other: 'Other' };
-export const RELATION_LABEL: Record<Contact['relation'], string> = { family: 'Family', partner: 'Partner', friend: 'Friend', colleague: 'Colleague', customer: 'Customer', supplier: 'Supplier', other: 'Other' };
+export const RELATION_LABEL: Record<Contact['relation'], string> = { family: 'Family', partner: 'Partner', friend: 'Friend', colleague: 'Colleague', customer: 'Customer', supplier: 'Supplier', lead: 'Lead', other: 'Other' };
 export const ITEM_LABEL: Record<OwnedItem['category'], string> = { electronics: 'Electronics', appliance: 'Appliance', vehicle: 'Vehicle', furniture: 'Furniture', home: 'Home', tool: 'Tool', sports: 'Sports', equipment: 'Equipment', other: 'Other' };

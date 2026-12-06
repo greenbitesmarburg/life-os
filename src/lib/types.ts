@@ -175,6 +175,7 @@ export interface Transaction {
   payment_method: PaymentMethod | null;
   recurring_id: UUID | null;
   contract_id: UUID | null;
+  contact_id?: UUID | null;   // customer / supplier (migration 011)
   import_hash: string | null;
   source: 'manual' | 'ocr' | 'csv' | 'recurring' | 'inbox';
   created_at: string;
@@ -314,11 +315,14 @@ export interface Habit {
   archived: boolean; position: number; created_at: string; updated_at: string;
 }
 export interface HabitLog { habit_id: UUID; workspace_id: UUID; day: string; note: string | null; created_at: string }
-export type ContactRelation = 'family' | 'partner' | 'friend' | 'colleague' | 'customer' | 'supplier' | 'other';
+export type ContactRelation = 'family' | 'partner' | 'friend' | 'colleague' | 'customer' | 'supplier' | 'lead' | 'other';   // lead: migration 011
 export interface Contact {
   id: UUID; workspace_id: UUID; name: string; relation: ContactRelation; email: string | null; phone: string | null;
   birthday_month: number | null; birthday_day: number | null; birth_year: number | null; keep_in_touch_days: number | null; last_contact_on: string | null;
   notes: string | null; archived: boolean; created_at: string; updated_at: string;
+  // business fields (migration 011)
+  company?: string | null; vat_id?: string | null; address?: string | null; website?: string | null; customer_number?: string | null;
+  payment_terms_days?: number | null; tags?: string[];
 }
 export type ItemCategory = 'electronics' | 'appliance' | 'vehicle' | 'furniture' | 'home' | 'tool' | 'sports' | 'equipment' | 'other';
 export interface OwnedItem {

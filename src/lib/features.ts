@@ -22,6 +22,8 @@ export const FEATURES = {
   automations: { since: '2026-12', label: 'Automations' },
   /** Integrations: Google Calendar + Gmail, Outlook via Microsoft Graph — two-way calendar sync, mail attachments into Documents. Needs migration 010. */
   integrations: { since: '2026-12', label: 'Google & Microsoft integrations' },
+  /** Business: CRM (customers, suppliers, leads), sales pipeline, KPI targets, consolidated reports, invitations and granular roles. Needs migration 011. */
+  business: { since: '2026-12', label: 'Business' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

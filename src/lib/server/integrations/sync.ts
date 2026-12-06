@@ -6,6 +6,7 @@ import {
   type ExternalEvent, type Integration, type IntegrationSettings, type LocalEvent, type Provider,
 } from '@/lib/domain/integrations';
 import { decrypt, encrypt } from './crypto';
+import { areaLevel } from '../access';
 import { ADAPTERS, isAuthError, ProviderError, type Adapter, type TokenSet } from './providers';
 
 /**
@@ -69,9 +70,11 @@ async function claim(db: SupabaseClient, id: string): Promise<boolean> {
   return Boolean(data?.length);
 }
 
-async function canWrite(db: SupabaseClient, userId: string, ws: string): Promise<boolean> {
-  const { data } = await db.from('workspace_members').select('role').eq('workspace_id', ws).eq('user_id', userId).maybeSingle();
-  return data?.role === 'owner' || data?.role === 'editor';
+/** Calendar sync needs write access to tasks & calendar, mail import to documents (roles of migration 011). */
+async function canWrite(db: SupabaseClient, userId: string, ws: string, features: string[]): Promise<boolean> {
+  if (features.includes('calendar') && (await areaLevel(db, userId, ws, 'planning')) !== 'write') return false;
+  if (features.includes('mail') && (await areaLevel(db, userId, ws, 'documents')) !== 'write') return false;
+  return true;
 }
 
 /** Best effort, never throws: revoke provider access of all of a user's connections (account deletion). */
@@ -100,7 +103,7 @@ export async function syncIntegrations(db: SupabaseClient, opts: { ids?: string[
     if (!(await claim(db, it.id))) { r.skipped = 'busy'; continue; }
     const state = { ...it.sync_state };
     try {
-      if (!(await canWrite(db, it.user_id, it.workspace_id))) throw new IntegrationError('You can no longer add to the chosen workspace — pick another one in Settings → Integrations.');
+      if (!(await canWrite(db, it.user_id, it.workspace_id, it.features))) throw new IntegrationError('You can no longer add to the chosen workspace — pick another one in Settings → Integrations.');
       const token = await accessToken(db, it);
       const { data: prof } = await db.from('profiles').select('timezone').eq('id', it.user_id).maybeSingle();
       const tz = validTimeZone(it.settings.time_zone ?? prof?.timezone);
