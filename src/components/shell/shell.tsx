@@ -16,6 +16,8 @@ import { CommandPalette } from './command-palette';
 import { NotificationBell } from './notification-bell';
 import { QuickAddProvider, QuickAddFab } from './quick-add';
 import { useNotificationSync } from './use-notification-sync';
+import { OfflineBanner, PwaRuntime } from '@/components/experience/pwa';
+import { useAutoBackup } from '@/components/experience/backups';
 import { AssistantButton, AssistantProvider } from '@/components/assistant/assistant';
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -24,6 +26,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [moreOpen, setMoreOpen] = React.useState(false);
   const pathname = usePathname();
   useNotificationSync();
+  useAutoBackup();
 
   React.useEffect(() => {
     try { setCollapsed(localStorage.getItem('lifeos.sidebar') === '1'); } catch { /* ignore */ }
@@ -82,6 +85,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </div>
           </header>
           <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-5 md:px-6 md:pb-24">
+            <PwaRuntime />
+            <OfflineBanner />
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
                 {children}

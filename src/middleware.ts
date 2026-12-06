@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-const PUBLIC = ['/login', '/auth/callback', '/privacy'];
+const PUBLIC = ['/login', '/auth/callback', '/privacy', '/offline.html', '/sw.js'];
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
@@ -29,6 +29,11 @@ export async function middleware(request: NextRequest) {
     url.pathname = '/login';
     url.search = path !== '/' ? `?next=${encodeURIComponent(path)}` : '';
     return NextResponse.redirect(url);
+  }
+  // second factor: a user with MFA who hasn't entered the code yet gets no API access (pages show the code prompt)
+  if (user && path.startsWith('/api/')) {
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') return NextResponse.json({ error: 'Two-factor code required' }, { status: 401 });
   }
   if (user && path === '/login') {
     const url = request.nextUrl.clone();

@@ -32,6 +32,12 @@ export default function PrivacyPage() {
       <h2 className="mt-6 text-base font-semibold">Shared workspaces</h2>
       <p className="mt-2">You can share a business or custom workspace by creating an invitation link for a specific e-mail address; your personal workspace is never shared. The link is sent by you, not by Life OS, and only a fingerprint of it is stored. Members of a shared workspace can see each other’s display name and e-mail address and, within the areas the owner allows, the workspace’s records and files, including the activity log of who changed what. The owner can change or remove a member’s access at any time, and members can leave. Your personal workspace and connected Google or Microsoft accounts stay private.</p>
 
+      <h2 className="mt-6 text-base font-semibold">Installed app, offline captures and reviews</h2>
+      <p className="mt-2">If you install Life OS or open it often, your browser keeps the app’s program files, icons and an offline page so it starts faster; your records are never stored there. Notes and photos you capture while offline are kept only on that device (in the browser’s storage) until they are sent to your inbox, and you can delete them on the offline page before that. Your morning and evening reviews (priorities, mood, energy and notes) are visible only to you, also in shared workspaces.</p>
+
+      <h2 className="mt-6 text-base font-semibold">Backups and two-step sign-in</h2>
+      <p className="mt-2">If you turn on backups, a compressed copy of your data export is stored in a private folder of the app’s storage that only you can access; older copies beyond the number you choose are deleted automatically, and all of them are deleted with your account. Original files are not copied. If you turn on two-step sign-in, your authenticator is registered with our authentication provider (Supabase); the shared secret is used only to check your codes.</p>
+
       <h2 className="mt-6 text-base font-semibold">Notifications and e-mail</h2>
       <p className="mt-2">Reminders are generated from your own data. E-mail digests are only sent if you enable them and the operator has connected an n8n webhook, which then receives the digest text and your e-mail address.</p>
 

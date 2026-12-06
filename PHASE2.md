@@ -1,6 +1,6 @@
 # Life OS — Phase 2: Intelligent Automation
 
-Status: **increments 1–4 shipped** (financial intelligence; net worth, goals and activity log; AI layer and assistant; life and goal management). Each later increment ships as one migration plus one
+Status: **all nine increments shipped** (financial intelligence; net worth, goals and activity log; AI layer and assistant; life and goal management; document intelligence; automations; integrations; business; experience and security). Each later increment ships as one migration plus one
 feature flag, without touching working MVP flows. This file is the change log for Phase 2.
 
 ## 1. MVP audit (4 Dec 2026)
@@ -36,7 +36,7 @@ feature flag, without touching working MVP flows. This file is the change log fo
 | **6** | **Automations**: trigger → condition → action builder, run log with retries and dedupe, n8n webhooks, drafts for payment reminders and cancellation letters | `20261208000009_automations` | `automations` | **run the SQL once**; optional self-hosted n8n |
 | **7** | **Integrations**: Gmail and Google Calendar (two-way), Outlook via Microsoft Graph, attachment import, conflict detection and slot suggestions | `20261209000010_integrations` | `integrations` | **run the SQL once**; Google Cloud OAuth client and/or Microsoft Entra app registration (DEPLOY.md § 8) |
 | **8** | **Business**: CRM (contacts, customers, suppliers), sales pipeline, KPIs and targets, consolidated reports, granular roles | `20261210000011_business` | `business` | **run the SQL once** |
-| 9 | Experience and security: installable PWA with offline capture, customisable dashboard, morning and evening review, optional MFA, backup export schedule | `012_experience` | `pwa` | enable MFA in Supabase Auth |
+| **9** | **Experience and security**: installable PWA with offline capture, customisable dashboard, morning and evening review, optional MFA, backup export schedule | `20261211000012_experience` | `pwa`, `reviews`, `mfa`, `backups` | **run the SQL once**; check that TOTP is enabled in Supabase Auth (DEPLOY.md § 9) |
 
 ## 3. Rules every increment follows
 
@@ -356,3 +356,24 @@ feature flag, without touching working MVP flows. This file is the change log fo
 - **Reports:** for all workspaces in the switcher — monthly P&L per workspace and in total, open items by age, top customers and suppliers, the pipeline by stage; CSV downloads and Print / PDF. Each currency is reported separately.
 - **Settings → Workspaces → People & roles** (people icon on business and custom workspaces): members with their role, change role (Editor, Viewer, Accountant / tax advisor, Sales, Assistant or custom per area), remove members, leave; invitation links with role and open/expired invitations. `/invite/<token>` accepts a link after signing in.
 - **GDPR export** includes deals, CRM activities, targets and invitations (without the link hash). The privacy notice explains what co-members can see.
+
+## 12. Increment 9 — what changed
+
+**Database** (`supabase/migrations/20261211000012_experience.sql`, also appended to `setup.sql`):
+
+- `daily_reviews`: one morning and one evening review per user and day — up to three priority tasks, intention, mood and energy (1–5), what went well, what to change, notes. Private to the user (not workspace data).
+- `profiles` gains `backup_frequency` (`off`, `weekly`, `monthly`), `backup_keep` (1–24) and `last_backup_at`. A private storage bucket `backups` where each user can only read, add and delete files in their own folder.
+- **Two-step sign-in in the database:** `mfa_ok()` is true when the session is `aal2` or the user has no verified second factor. A restrictive policy `mfa required` is added to **every** table with RLS in `public` and to `storage.objects`, so a password-only session of a user with MFA sees and changes nothing. The co-member list (`workspace_people`) checks it too. Users without MFA are unaffected. New tables in later migrations need the same policy (re-running the loop at the end of this migration adds it).
+
+**Tested** with PGlite: 185 checks for 001–012 (26 new: review ownership, uniqueness, limits and privacy; backup settings; bucket isolation; MFA — unverified factor ignored, aal1 sees no tasks, profile, files, reviews or co-members and cannot insert, aal2 works, users without MFA unaffected, every RLS table covered; deleting an account with reviews and MFA).
+
+**Engine:** `src/lib/domain/experience.ts` (10 tests): review type by time of day, today's/overdue tasks by priority, suggested top three, moving to tomorrow (same time; all-day at local midnight), streaks, mood/energy trend, backup schedule, file names and pruning, offline capture text and retry order. `src/lib/server/export.ts` is the export shared by the GDPR download and backups. `/api/account/backup` stores a gzip of the export (without expiring file links) and keeps the newest N. The middleware refuses API calls from sessions that still need the second factor; account deletion also deletes backups.
+
+**App:**
+
+- **Installable app** (flag `pwa`): PNG and maskable icons, manifest with shortcuts (Capture, Daily review, Tasks), a service worker that caches only hashed build files, icons and `offline.html`. Pages and data are always fetched from the network. Offline, the app opens a capture page (text and photo) that stores captures in IndexedDB on the device; when the app is opened online they go to the inbox with a rules-based suggestion (no AI). An offline banner shows the state; Settings → Profile has “Install app”.
+- **Customisable dashboard:** the existing widget picker gains **Daily review** and **Quick capture** (which queues offline).
+- **Daily review** (flag `reviews`, new navigation item): morning — today's agenda, suggested top three, intention, energy; evening — tick off the priorities, move what's left to tomorrow (one by one or all), mood, energy, reflection, tomorrow's top three (tomorrow morning starts from them). Streak and a 14-day mood chart.
+- **Two-step sign-in** (flag `mfa`, Settings → Privacy & data): authenticator app via QR code or key, backup devices, turning it off; after the password the app asks for the code before loading anything.
+- **Backups** (flag `backups`, Settings → Privacy & data): weekly or monthly, keep 1–24, “Back up now”, list with download (60-second link) and delete; due backups run in the background when the app is opened.
+- **GDPR export** includes daily reviews. The privacy notice covers offline captures, backups and two-step sign-in.

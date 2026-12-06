@@ -30,6 +30,13 @@ export async function POST(req: NextRequest) {
     if (r.error) return NextResponse.json({ error: `Could not remove files: ${r.error.message}` }, { status: 500 });
   }
 
+  // stored backups (migration 012; an unknown bucket just returns nothing)
+  for (;;) {
+    const { data: bk } = await admin.storage.from('backups').list(user.id, { limit: 100 });
+    if (!bk?.length) break;
+    const r = await admin.storage.from('backups').remove(bk.map((f) => `${user.id}/${f.name}`));
+    if (r.error) return NextResponse.json({ error: `Could not remove backups: ${r.error.message}` }, { status: 500 });
+  }
   await revokeAllFor(admin, user.id);   // best effort: withdraw Google access before the tokens are deleted
 
   const del = await admin.auth.admin.deleteUser(user.id);

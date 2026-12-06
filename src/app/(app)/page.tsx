@@ -20,6 +20,9 @@ import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { AgendaList } from '@/components/agenda-list';
 import { CashflowChart } from '@/components/charts';
 import { useQuickAdd } from '@/components/shell/quick-add';
+import { ReviewWidget } from '@/components/experience/review';
+import { CaptureWidget } from '@/components/experience/capture';
+import { isEnabled } from '@/lib/features';
 
 const WIDE = new Set(['agenda', 'cashflow', 'upcoming']);
 
@@ -32,6 +35,8 @@ const WIDGETS: { id: string; label: string }[] = [
   { id: 'budgets', label: 'Budgets' },
   { id: 'contracts', label: 'Contracts & subscriptions' },
   { id: 'upcoming', label: 'Next 7 days' },
+  ...(isEnabled('reviews') ? [{ id: 'review', label: 'Daily review' }] : []),
+  ...(isEnabled('pwa') ? [{ id: 'capture', label: 'Quick capture (works offline)' }] : []),
 ];
 
 export default function Dashboard() {
@@ -71,6 +76,8 @@ export default function Dashboard() {
   }
 
   const cards: Record<string, React.ReactNode> = {
+    review: <ReviewWidget />,
+    capture: <CaptureWidget />,
     agenda: (
       <Card>
         <CardHeader icon={<CalendarDays />} title="Today" subtitle={format(now, 'EEEE, d MMMM')} action={<Button asChild size="sm" variant="ghost"><Link href="/calendar">Calendar<ArrowRight /></Link></Button>} />

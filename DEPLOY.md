@@ -78,6 +78,7 @@ New features sometimes come with a database update: a new file in `supabase/migr
 | `20261208000009_automations.sql` | automation rules, run log with retries and de-duplication, letter drafts | the **Automations** page (rules run daily with the cron job and with “Run now”; both need `SUPABASE_SERVICE_ROLE_KEY`), payment reminder and cancellation letter drafts, n8n webhooks |
 | `20261209000010_integrations.sql` | connected Google / Microsoft accounts (tokens encrypted, server-only), sync columns on appointments, mail import log | Settings → **Integrations**, the sync bar on the calendar, overlap warnings and free-time suggestions in the appointment form |
 | `20261210000011_business.sql` | CRM fields on contacts (leads, company, VAT ID, payment terms, tags), contact link on payments, deals, CRM activity log, KPI targets, invitation links, per-area access limits for members (restrictive RLS) | **Business** (KPIs, pipeline, customers & suppliers, reports) and Settings → Workspaces → **People & roles** |
+| `20261211000012_experience.sql` | daily reviews, backup settings and a private `backups` storage bucket, and two-step sign-in enforced on every table for users who turn it on | **Daily review**, Settings → Privacy & data → **Two-step sign-in** and **Backups** |
 
 Until you run it, those screens show "One database update needed" and the rest of the app keeps working. Run each file only once. A **new** project only needs `setup.sql`, which already contains every migration.
 
@@ -94,6 +95,10 @@ Phase 2 features can be hidden without code changes. In Vercel → Settings → 
 - `automations`
 - `integrations`
 - `business`
+- `pwa`
+- `reviews`
+- `mfa`
+- `backups`
 
 ## 8. Integrations — Google and Microsoft (optional)
 
@@ -146,6 +151,12 @@ Notes:
 - Disconnecting revokes Google access and deletes the stored tokens. For Microsoft, users also remove "Life OS" at myapps.microsoft.com.
 
 ---
+
+## 9. Installable app, two-step sign-in and backups
+
+- **Install:** nothing to set up. On Android/Chrome/Edge use “Install app”; on iPhone open the site in Safari → Share → “Add to Home Screen”. Without a connection the app opens a small capture page; notes and photos taken there are sent to the inbox the next time the app is opened online. Only build files, icons and that page are cached — never your data.
+- **Two-step sign-in:** Supabase → Authentication → **Multi-Factor** (sign-in methods): make sure **TOTP (App Authenticator)** is enabled (it is on by default in new projects). Users then turn it on in Settings → Privacy & data. Once a user has a verified authenticator, the database returns none of their data until the code has been entered in that session. There are no recovery codes: suggest adding a second device. To help a locked-out user, delete their factor in Supabase → Authentication → Users → the user → **MFA factors**.
+- **Backups:** run `20261211000012_experience.sql` (it creates the private `backups` bucket). Users choose weekly or monthly in Settings; a due backup is made in the background the next time they open the app (Vercel Hobby runs cron only once a day and the export runs as the user, so it isn't done by the cron job).
 
 ## If something goes wrong
 

@@ -29,6 +29,9 @@ export interface Profile {
   ai_search_consent_at?: string | null;      // migration 008
   notification_prefs: NotificationPrefs;
   dashboard_widgets: string[];
+  backup_frequency?: 'off' | 'weekly' | 'monthly';   // migration 012
+  backup_keep?: number;
+  last_backup_at?: string | null;
 }
 
 export interface Workspace {

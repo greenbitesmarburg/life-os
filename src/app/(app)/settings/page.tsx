@@ -23,6 +23,9 @@ import { SmartSearchCard } from '@/components/documents/doc-intel';
 import { isEnabled } from '@/lib/features';
 import { IntegrationsTab } from '@/components/integrations/settings';
 import { MembersDialog } from '@/components/business/members';
+import { MfaSettings } from '@/components/experience/mfa';
+import { BackupSettings } from '@/components/experience/backups';
+import { InstallApp } from '@/components/experience/pwa';
 
 const ACTIVITY = isEnabled('activityLog');
 const INTEGRATIONS = isEnabled('integrations');
@@ -98,6 +101,7 @@ function ProfileTab() {
         <Field label="Currency" htmlFor="p-cur" hint="EUR is used throughout this version."><Input id="p-cur" value={profile.currency} disabled /></Field>
         <div><Button type="submit" loading={busy}>Save</Button></div>
       </form>
+      {isEnabled('pwa') && <div className="mt-4 grid gap-1.5 border-t pt-4"><p className="text-sm font-medium">App on this device</p><InstallApp /></div>}
     </Card>
   );
 }
@@ -337,6 +341,8 @@ function PrivacyTab() {
 
   return (
     <div className="grid gap-4">
+      {isEnabled('mfa') && <MfaSettings />}
+      {isEnabled('backups') && <BackupSettings />}
       <Card>
         <CardHeader icon={<Sparkles />} title="AI assistant" subtitle={ai.data?.configured ? `Providers in order: ${ai.data.model}` : 'No AI provider configured on this server — built-in rules are used.'} />
         <div className="grid gap-3 px-4 pb-4 text-sm">

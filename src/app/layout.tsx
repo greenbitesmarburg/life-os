@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   title: { default: 'Life OS', template: '%s · Life OS' },
   description: 'Your personal & business life in one calm place — tasks, calendar, money, contracts and documents.',
   manifest: '/manifest.webmanifest',
-  icons: { icon: '/icon.svg' },
+  icons: { icon: '/icon.svg', apple: '/apple-touch-icon.png' },
   appleWebApp: { capable: true, title: 'Life OS', statusBarStyle: 'default' },
 };
 

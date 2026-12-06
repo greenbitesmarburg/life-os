@@ -24,6 +24,14 @@ export const FEATURES = {
   integrations: { since: '2026-12', label: 'Google & Microsoft integrations' },
   /** Business: CRM (customers, suppliers, leads), sales pipeline, KPI targets, consolidated reports, invitations and granular roles. Needs migration 011. */
   business: { since: '2026-12', label: 'Business' },
+  /** Installable app with a service worker and offline quick capture (queued on the device, sent to the inbox when online). */
+  pwa: { since: '2026-12', label: 'Installable app & offline capture' },
+  /** Morning and evening review: priorities, carry-over, mood and reflection. Needs migration 012. */
+  reviews: { since: '2026-12', label: 'Daily review' },
+  /** Two-step sign-in (TOTP) in Settings. Enforcement in the database comes with migration 012 and applies whenever a user has a verified factor. */
+  mfa: { since: '2026-12', label: 'Two-step sign-in' },
+  /** Scheduled backups into a private storage bucket. Needs migration 012. */
+  backups: { since: '2026-12', label: 'Scheduled backups' },
 } as const;
 
 export type Feature = keyof typeof FEATURES;

@@ -1,9 +1,10 @@
-import { Briefcase, CalendarDays, CheckSquare, FileText, Inbox, LayoutDashboard, ScrollText, Settings, Sprout, Wallet, Bell, Workflow } from 'lucide-react';
+import { Briefcase, CalendarDays, Sunrise, CheckSquare, FileText, Inbox, LayoutDashboard, ScrollText, Settings, Sprout, Wallet, Bell, Workflow } from 'lucide-react';
 import { isEnabled } from '@/lib/features';
 
 export const NAV: readonly { href: string; label: string; icon: typeof Bell }[] = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/inbox', label: 'Smart Inbox', icon: Inbox },
+  ...(isEnabled('reviews') ? [{ href: '/review', label: 'Daily review', icon: Sunrise }] : []),
   { href: '/tasks', label: 'Tasks', icon: CheckSquare },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/finance', label: 'Finance', icon: Wallet },
